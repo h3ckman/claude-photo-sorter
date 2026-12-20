@@ -55,8 +55,15 @@ class PhotoFacts:
     id_document_types: tuple[str, ...]
     labels: tuple[str, ...]
     caption: str
-    persons: tuple[str, ...]
+    persons: tuple[str, ...]     # named people (and named pets) Photos found in it
     skip: Skip | None
+    # Photos' own organization, for albums beyond the folder categories (all default to empty)
+    trip: bool = False           # part of a trip Photos detected
+    holidays: tuple[str, ...] = ()
+    events: tuple[str, ...] = ()       # e.g. "Concert", "Birthday"
+    activities: tuple[str, ...] = ()
+    seasons: tuple[str, ...] = ()
+    moment: str | None = None    # Photos' moment (a time-and-place group): "<title>|<subtitle>", if titled
 
 
 class LibraryNotFound(Exception):
@@ -151,6 +158,13 @@ def captions_available(db) -> bool:
     return any(os.path.isfile(os.path.join(root, CAPTIONS_DIR, n)) for n in ("MediaAnalysis.sqlite", "mediaanalysis.db"))
 
 
+def _moment(p) -> str | None:
+    m = p.moment_info
+    if m is None or not (m.title or m.subtitle):
+        return None
+    return f"{m.title or ''}|{m.subtitle or ''}"
+
+
 def facts(p, with_caption: bool) -> PhotoFacts:
     si = p.search_info
     preview = _preview(p)
@@ -175,6 +189,12 @@ def facts(p, with_caption: bool) -> PhotoFacts:
         caption=(p.ai_caption or "") if with_caption else "",
         persons=tuple(n for n in p.persons if n and n != "_UNKNOWN_"),
         skip=_skip(p, preview),
+        trip=bool(si and si.trip),
+        holidays=tuple(si.holidays) if si else (),
+        events=tuple(dict.fromkeys(list(si.events) + list(si.event_types))) if si else (),
+        activities=tuple(si.activities) if si else (),
+        seasons=tuple(si.season) if si and isinstance(si.season, list) else ((si.season,) if si and si.season else ()),
+        moment=_moment(p),
     )
 
 

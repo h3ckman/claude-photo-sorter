@@ -5,7 +5,9 @@ saves the numbers to work/photos-report.json in this repo.
   python scripts/photos_report.py --library PATH       # another library
 
 Prints what is in it, how much of it has a preview on this Mac, how many items Photos' own analysis
-can sort by itself, and how many Claude calls the rest would take.
+can sort by itself, how many Claude calls the rest would take, and how Photos already organizes it
+(named people and who appears together, trips, holidays, events, moments). Names are printed and
+saved only on this Mac.
 """
 import argparse, atexit, collections, contextlib, json, os, random, shutil, sys, time
 
@@ -37,6 +39,7 @@ previews = []
 n = collections.Counter()
 by_rule = collections.Counter()
 labels = collections.Counter()
+org = {k: collections.Counter() for k in ("people", "groups", "holidays", "events", "activities", "seasons", "moments")}
 for f in items(db, with_caption):
     n["all"] += 1
     n[f.kind] += 1
@@ -50,6 +53,20 @@ for f in items(db, with_caption):
         n["skip_" + f.skip.value] += 1
         continue
     n["bytes"] += f.bytes
+    # Photos' own organization, counted on the items that can go into albums
+    people = sorted(set(f.persons))
+    org["people"].update(people)
+    n["with_named_people"] += bool(people)
+    if 2 <= len(people) <= 6:  # who shows up together; bigger crowds say little
+        n["with_2plus_named"] += 1
+        org["groups"][" + ".join(people)] += 1
+    n["in_trip"] += f.trip
+    org["holidays"].update(f.holidays)
+    org["events"].update(f.events)
+    org["activities"].update(f.activities)
+    org["seasons"].update(f.seasons)
+    if f.moment:
+        org["moments"][f.moment] += 1
     n["sortable_" + f.kind] += 1
     previews.append(f.preview)
     d = decide(Signals.from_facts(f), rules)
@@ -77,6 +94,9 @@ out = {
     "library": db.library_path, "photos_version": db.photos_version, "captions_available": with_caption,
     "counts": dict(n), "sorted_by_photos": dict(by_rule), "claude_calls": calls,
     "top_labels": labels.most_common(40),
+    # names stay on this Mac: work/ is never committed
+    "organization": {"named_people": len(org["people"]), "titled_moments": len(org["moments"]),
+                     **{k: c.most_common(40) for k, c in org.items()}},
 }
 save(os.path.join(WORK, "photos-report.json"), out)  # inside this repo (work/ is never committed)
 if args.json:
@@ -99,3 +119,13 @@ for r in rules:
     print(f"  {r.name:18} -> {r.key:10} {by_rule[r.name]}")
 print(f"Left for Claude: {n['for_claude']} items, about {calls} Claude calls of {PER_CALL}")
 print("Most common Photos labels:", ", ".join(f"{k} ({v})" for k, v in labels.most_common(25)) or "none")
+print("Photos' own organization (items that can go into albums):")
+print(f"  With named people: {n['with_named_people']}; with 2 or more named people together: {n['with_2plus_named']}")
+print(f"  Named people: {len(org['people'])}. Most photographed:",
+      ", ".join(f"{k} ({v})" for k, v in org["people"].most_common(12)) or "none")
+print("  Seen together most:", "; ".join(f"{k} ({v})" for k, v in org["groups"].most_common(10)) or "none")
+print(f"  In a trip Photos detected: {n['in_trip']}")
+for k in ("holidays", "events", "activities", "seasons"):
+    print(f"  {k.capitalize()}:", ", ".join(f"{a} ({b})" for a, b in org[k].most_common(12)) or "none")
+print(f"  Titled moments (time-and-place groups): {len(org['moments'])}. Biggest:",
+      "; ".join(f"{k.replace('|', ', ').strip(', ')} ({v})" for k, v in org["moments"].most_common(8)) or "none")
