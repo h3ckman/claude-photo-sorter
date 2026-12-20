@@ -1,0 +1,186 @@
+"""Read side of the Photos albums mode: the only module that opens a Photos library for reading.
+
+It never opens the library's own databases. It copies them (database/ and Photos' caption database)
+into a temporary snapshot, points osxphotos at the snapshot, and deletes the snapshot afterwards.
+Even a read-only SQLite reader updates a database's "-shm" coordination file, and osxphotos opens
+the caption database read-write, so reading the live files would not be strictly hands-off.
+Preview images are read from the library in place, read-only. Nothing is downloaded from iCloud.
+
+Importing osxphotos compiles Photos' AppleScript dictionary, so this needs a normal Terminal
+(not a sandboxed shell) and macOS.
+"""
+from __future__ import annotations
+
+import contextlib
+import datetime
+import os
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from enum import Enum
+from typing import Iterator, Literal, NewType
+
+from common import assert_outside_photos_library
+
+PhotoUUID = NewType("PhotoUUID", str)
+Kind = Literal["photo", "video"]
+PREVIEW_EXTS = (".jpeg", ".jpg", ".heic", ".png")
+
+
+class Skip(str, Enum):
+    """Why an item is left out of the sort. Every skip is counted and shown, never silent."""
+    HIDDEN = "hidden"            # in the Hidden album
+    SHARED = "shared"            # shared-album or "Shared with You" item not saved to the library
+    NO_PREVIEW = "no_preview"    # no preview on this Mac; we never download from iCloud
+
+
+@dataclass(frozen=True)
+class PhotoFacts:
+    """Everything the sorter needs to know about one Photos item, as plain data."""
+    uuid: PhotoUUID
+    filename: str
+    kind: Kind
+    width: int
+    height: int
+    bytes: int                   # size of the original, wherever it is stored
+    taken: int | None            # unix seconds
+    preview: str | None          # largest local preview image, None if Photos has none on this Mac
+    icloud_only: bool            # the full-size original is not on this Mac
+    selfie: bool
+    screenshot: bool
+    screen_recording: bool
+    pets: tuple[str, ...]
+    document_types: tuple[str, ...]
+    id_document_types: tuple[str, ...]
+    labels: tuple[str, ...]
+    caption: str
+    persons: tuple[str, ...]
+    skip: Skip | None
+
+
+class LibraryNotFound(Exception):
+    pass
+
+
+def system_library_path() -> str:
+    """The System Photo Library: the only library that syncs with iCloud Photos."""
+    from osxphotos.utils import get_system_library_path
+    path = get_system_library_path()
+    if not path:
+        raise LibraryNotFound("Could not find your System Photo Library. Open Photos once, then try again.")
+    return path
+
+
+def last_opened_library_path() -> str | None:
+    """The library Photos opens (and the one its scripting changes)."""
+    from osxphotos.utils import get_last_library_path
+    return get_last_library_path()
+
+
+def same_library(a: str | None, b: str | None) -> bool:
+    if not a or not b:
+        return False
+    return os.path.realpath(a.rstrip("/")) == os.path.realpath(b.rstrip("/"))
+
+
+CAPTIONS_DIR = os.path.join("private", "com.apple.mediaanalysisd", "MediaAnalysis")
+
+
+def _copy_tree(src: str, dst: str, top_level_files_only: bool = False):
+    """Copy without writing to src. On APFS `cp -c` makes instant clones; elsewhere a normal copy."""
+    assert_outside_photos_library(dst)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if top_level_files_only:
+        os.makedirs(dst, exist_ok=True)
+        for name in os.listdir(src):
+            if os.path.isfile(os.path.join(src, name)):
+                shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
+        return
+    if subprocess.run(["cp", "-c", "-R", src, dst], capture_output=True).returncode != 0:
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(src, dst)
+
+
+@contextlib.contextmanager
+def open_library(path: str):
+    """Yields an osxphotos.PhotosDB that reads a temporary snapshot of the library's databases.
+
+    Raises LibraryNotFound with a plain message when the path is not a library or macOS blocks it.
+    """
+    import osxphotos
+    path = os.path.realpath(os.path.expanduser(path)).rstrip("/")
+    if not path.endswith(".photoslibrary") or not os.path.isdir(path):
+        raise LibraryNotFound(f"Not a Photos library: {path}")
+    try:  # macOS privacy protection shows up as "Operation not permitted" on the database itself
+        with open(os.path.join(path, "database", "Photos.sqlite"), "rb") as f:
+            f.read(16)
+    except PermissionError as e:
+        raise LibraryNotFound("macOS blocked reading the Photos library. Give the app that runs the sorter "
+                              "(Terminal, or Claude) Full Disk Access in System Settings > Privacy & Security, "
+                              "quit and reopen it, then try again.") from e
+    with tempfile.TemporaryDirectory(prefix="photo-sorter-") as tmp:
+        snap = os.path.join(tmp, "snapshot")  # deliberately not named .photoslibrary
+        _copy_tree(os.path.join(path, "database"), os.path.join(snap, "database"))
+        if os.path.isdir(os.path.join(path, CAPTIONS_DIR)):
+            _copy_tree(os.path.join(path, CAPTIONS_DIR), os.path.join(snap, CAPTIONS_DIR), top_level_files_only=True)
+        yield osxphotos.PhotosDB(dbfile=os.path.join(snap, "database", "Photos.sqlite"), library_path=path)
+
+
+def _preview(p) -> str | None:
+    for path in p.path_derivatives:  # largest first
+        if path.lower().endswith(PREVIEW_EXTS) and os.path.isfile(path):
+            return path
+    return None
+
+
+def _skip(p, preview: str | None) -> Skip | None:
+    if p.hidden:
+        return Skip.HIDDEN
+    if p.shared or (p.syndicated and not p.saved_to_library):
+        return Skip.SHARED
+    if preview is None:
+        return Skip.NO_PREVIEW
+    return None
+
+
+def captions_available(db) -> bool:
+    """Photos keeps its generated captions in a separate analysis database that not every library has.
+    osxphotos looks for it two levels up from the database it reads, which here is the snapshot."""
+    root = os.path.dirname(os.path.dirname(db.db_path))
+    return any(os.path.isfile(os.path.join(root, CAPTIONS_DIR, n)) for n in ("MediaAnalysis.sqlite", "mediaanalysis.db"))
+
+
+def facts(p, with_caption: bool) -> PhotoFacts:
+    si = p.search_info
+    preview = _preview(p)
+    taken = p.date
+    return PhotoFacts(
+        uuid=PhotoUUID(p.uuid),
+        filename=p.original_filename or p.filename,
+        kind="video" if p.ismovie else "photo",
+        width=int(p.width or 0),
+        height=int(p.height or 0),
+        bytes=int(p.original_filesize or 0),
+        taken=int(taken.timestamp()) if isinstance(taken, datetime.datetime) else None,
+        preview=preview,
+        icloud_only=bool(p.ismissing),
+        selfie=bool(p.selfie),
+        screenshot=bool(p.screenshot),
+        screen_recording=bool(p.screen_recording),
+        pets=tuple(si.pets) if si else (),
+        document_types=tuple(si.document_types) if si else (),
+        id_document_types=tuple(si.id_document_types) if si else (),
+        labels=tuple(si.labels) if si else (),
+        caption=(p.ai_caption or "") if with_caption else "",
+        persons=tuple(n for n in p.persons if n and n != "_UNKNOWN_"),
+        skip=_skip(p, preview),
+    )
+
+
+def items(db, with_caption: bool | None = None) -> Iterator[PhotoFacts]:
+    """Every photo and video in the library except Recently Deleted (osxphotos leaves those out)."""
+    if with_caption is None:
+        with_caption = captions_available(db)
+    for p in db.photos():
+        yield facts(p, with_caption)

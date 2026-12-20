@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "album-plan.v1.schema.json",
+  "title": "Album plan",
+  "description": "What apply_albums.py will add to albums in Photos. Written on every dry run; read by --apply and the dashboard.",
+  "type": "object",
+  "required": ["version", "created", "library", "folder", "albums", "skipped", "decided_by"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "library": {"type": "string", "pattern": "\\.photoslibrary/?$", "description": "Path of the library that was scanned"},
+    "folder": {"type": "string", "minLength": 1, "description": "Top-level folder in Photos that holds every album"},
+    "albums": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "name", "kind", "uuids"],
+        "additionalProperties": false,
+        "properties": {
+          "key": {"type": "string", "minLength": 1, "description": "Category key from categories.json"},
+          "name": {"type": "string", "minLength": 1, "description": "Album name in Photos"},
+          "kind": {"enum": ["photo", "video"]},
+          "uuids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/uuid"}}
+        }
+      }
+    },
+    "skipped": {
+      "type": "object",
+      "required": ["hidden", "shared", "no_preview"],
+      "additionalProperties": false,
+      "properties": {
+        "hidden": {"type": "integer", "minimum": 0},
+        "shared": {"type": "integer", "minimum": 0},
+        "no_preview": {"type": "integer", "minimum": 0}
+      }
+    },
+    "decided_by": {
+      "type": "object",
+      "required": ["photos", "claude", "catch_all", "by_hand"],
+      "additionalProperties": false,
+      "description": "How many items each source sorted: Photos' own analysis, Claude (or Jev), the catch-all folder for unlabelled items, and moves made by hand",
+      "properties": {
+        "photos": {"type": "integer", "minimum": 0},
+        "claude": {"type": "integer", "minimum": 0},
+        "catch_all": {"type": "integer", "minimum": 0},
+        "by_hand": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {"type": "string", "pattern": "^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$"}
+  }
+}

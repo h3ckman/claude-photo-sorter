@@ -18,6 +18,17 @@ IMG = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif
 VID = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm"}
 
 
+class InsidePhotosLibrary(Exception):
+    """Raised before any write that would land inside a Photos library package."""
+
+
+def assert_outside_photos_library(path):
+    """This tool never writes into a .photoslibrary: Photos (and iCloud) own everything in there."""
+    parts = os.path.realpath(os.path.expanduser(path)).split(os.sep)
+    if any(p.lower().endswith(".photoslibrary") for p in parts):
+        raise InsidePhotosLibrary(f"Refusing to write inside a Photos library: {path}")
+
+
 def load(path, default=None):
     if not os.path.exists(path):
         return default
@@ -26,9 +37,46 @@ def load(path, default=None):
 
 
 def save(path, obj):
+    assert_outside_photos_library(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         json.dump(obj, f, indent=1)
+
+
+def append_line(path, obj):
+    """Append one JSON object as a line (an append-only log)."""
+    assert_outside_photos_library(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as f:
+        f.write(json.dumps(obj) + "\n")
+
+
+def resolve_labels(recs, cats, claude, jev, overrides):
+    """One folder key per file id.
+
+    claude: {id: key} from work/labels/*.json (Claude batches, and Photos' own rules in Photos mode)
+    jev: {id: {"key", "confidence"}}; Jev wins when it is >= 70% confident, otherwise Claude
+    overrides: {id: key}, moves made by hand in the dashboard; they win
+    A missing or wrong-kind label goes to the last folder of the file's kind (the catch-all).
+    Returns (labels, missing, fixed): how many had no label, and how many had a wrong-kind one.
+    """
+    labels, fixed, missing = {}, 0, 0
+    for r in recs:
+        k = str(r["id"])
+        j = jev.get(k, {})
+        pick = j.get("key") if j.get("confidence", 0) >= 0.7 or k not in claude else claude.get(k)
+        pick = pick or claude.get(k)
+        if pick is None:
+            missing += 1
+        if pick not in cats or cats[pick]["kind"] != r["kind"]:  # photos only in photo folders, videos in video folders
+            fallback = [c for c in cats.values() if c["kind"] == r["kind"]][-1]["key"]
+            fixed += pick is not None
+            pick = fallback
+        labels[k] = pick
+    for k, v in overrides.items():
+        if k in labels and v in cats:
+            labels[k] = v
+    return labels, missing, fixed
 
 
 def categories():

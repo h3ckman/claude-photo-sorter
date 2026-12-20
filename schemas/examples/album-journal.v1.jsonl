@@ -1,0 +1,4 @@
+{"version": 1, "time": "2026-12-20T15:04:05+00:00", "event": "started", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "folder": "Photo Sorter"}
+{"version": 1, "time": "2026-12-20T15:04:06+00:00", "event": "folder_created", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "folder": "Photo Sorter"}
+{"version": 1, "time": "2026-12-20T15:04:09+00:00", "event": "added", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "folder": "Photo Sorter", "album": "Selfies", "uuids": ["6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"], "added": 1}
+{"version": 1, "time": "2026-12-20T15:04:10+00:00", "event": "finished", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "folder": "Photo Sorter", "added": 1}

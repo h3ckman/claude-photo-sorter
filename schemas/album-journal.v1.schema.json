@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "album-journal.v1.schema.json",
+  "title": "Album journal line",
+  "description": "One line of work/album-journal.jsonl: an append-only record of everything apply_albums.py did in Photos.",
+  "type": "object",
+  "required": ["version", "time", "event", "library", "folder"],
+  "properties": {
+    "version": {"const": 1},
+    "time": {"type": "string", "format": "date-time"},
+    "event": {"enum": ["started", "folder_created", "added", "finished", "error"]},
+    "library": {"type": "string"},
+    "folder": {"type": "string", "minLength": 1},
+    "album": {"type": "string"},
+    "uuids": {"type": "array", "items": {"type": "string"}},
+    "added": {"type": "integer", "minimum": 0},
+    "message": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"event": {"const": "added"}}}, "then": {"required": ["album", "uuids", "added"]}},
+    {"if": {"properties": {"event": {"const": "error"}}}, "then": {"required": ["message"]}}
+  ],
+  "additionalProperties": false
+}

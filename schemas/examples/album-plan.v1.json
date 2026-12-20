@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "created": "2026-12-20T15:04:05+00:00",
+ "library": "/Users/you/Pictures/Photos Library.photoslibrary",
+ "folder": "Photo Sorter",
+ "albums": [
+  {"key": "selfies", "name": "Selfies", "kind": "photo", "uuids": ["6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"]},
+  {"key": "vscreen", "name": "Screen recordings", "kind": "video", "uuids": []}
+ ],
+ "skipped": {"hidden": 1, "shared": 0, "no_preview": 0},
+ "decided_by": {"photos": 1, "claude": 0, "catch_all": 0, "by_hand": 0}
+}

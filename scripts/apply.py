@@ -9,7 +9,8 @@ Originals are never moved, renamed or deleted. Also writes sorted.csv and duplic
 import csv, glob, os, shutil, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CATEGORIES, DATA, JEV_OUT, LABELS, WORK, categories, load, save
+from common import (CATEGORIES, DATA, JEV_OUT, LABELS, WORK, assert_outside_photos_library, categories, load,
+                    resolve_labels, save)
 
 OVERRIDES = os.path.join(WORK, "overrides.json")
 src_dir = load(os.path.join(DATA, "source.json"), {}).get("source", "")
@@ -17,6 +18,7 @@ default = os.path.join(os.path.dirname(src_dir.rstrip("/")), os.path.basename(sr
 dest = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else default)
 if not dest:
     sys.exit('Usage: python scripts/apply.py "/where/to/put/Sorted"')
+assert_outside_photos_library(dest)
 if src_dir and os.path.abspath(dest).startswith(os.path.abspath(src_dir) + os.sep):
     sys.exit("Put the sorted folders outside the photos folder, or the next scan would count them twice.")
 recs = load(os.path.join(DATA, "inventory.json"))
@@ -30,24 +32,7 @@ jev = load(JEV_OUT, {})
 if not claude and not jev:
     sys.exit("No labels yet. Label the files first (Claude: work/labels/*.json, or Jev: scripts/label_jev.py).")
 
-labels, fixed, missing = {}, 0, 0
-for r in recs:
-    k = str(r["id"])
-    j = jev.get(k, {})
-    pick = j.get("key") if j.get("confidence", 0) >= 0.7 or k not in claude else claude.get(k)
-    pick = pick or claude.get(k)
-    if pick is None:
-        missing += 1
-    if pick not in cats or cats[pick]["kind"] != r["kind"]:  # photos only in photo folders, videos in video folders
-        fallback = [c for c in cats.values() if c["kind"] == r["kind"]][-1]["key"]
-        fixed += pick is not None
-        pick = fallback
-    labels[k] = pick
-
-for k, v in load(OVERRIDES, {}).items():  # moves made by hand in the dashboard win
-    if k in labels and v in cats:
-        labels[k] = v
-
+labels, missing, fixed = resolve_labels(recs, cats, claude, jev, load(OVERRIDES, {}))
 save(os.path.join(DATA, "labels.json"), labels)
 src_info = load(os.path.join(DATA, "source.json"), {})
 src_info["sorted"] = os.path.abspath(dest)
@@ -59,6 +44,7 @@ byid = {r["id"]: r for r in recs}
 
 
 def copy(src, dst):
+    assert_outside_photos_library(dst)
     if sys.platform == "darwin" and subprocess.run(["cp", "-c", "-p", src, dst], capture_output=True).returncode == 0:
         return
     shutil.copy2(src, dst)

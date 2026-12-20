@@ -1,0 +1,3 @@
+osxphotos==0.78.3
+# photos_gateway.py calls two of photoscript's AppleScript handlers directly; bump only after re-checking them
+photoscript==0.6.1

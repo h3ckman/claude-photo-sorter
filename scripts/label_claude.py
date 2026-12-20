@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.dirname(__file__))
 from common import DATA, LABELS, WORK, categories, load, save
+from photos_rules import rule_labels
 
 SHEETS_PER_BATCH = 3
 WORKERS = int(os.environ.get("CLAUDE_WORKERS", 4))
@@ -24,12 +25,17 @@ if not claude:
              "or label with Jev under Advanced.")
 
 sheet_dir = os.path.join(WORK, "sheets")
-if not glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")):
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "sheets.py")], check=True)
-sheets = sorted(glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")))
 inv = load(os.path.join(DATA, "inventory.json"))
 cats = categories()
 os.makedirs(LABELS, exist_ok=True)
+by_photos = rule_labels(inv, cats)  # Photos mode: what Photos' own analysis already sorted
+if by_photos:
+    save(os.path.join(LABELS, "photos_rules.json"), by_photos)
+    print(f"Photos' own analysis sorted {len(by_photos)} items; Claude looks at the rest.", flush=True)
+jpgs = glob.glob(os.path.join(sheet_dir, "sheet_*.jpg"))
+if not jpgs or any(not os.path.exists(j[:-4] + ".json") for j in jpgs):  # none yet, or made before sheet_NN.json existed
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "sheets.py")], check=True)
+sheets = sorted(glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")))
 
 folders = "\n".join(f"- {c['key']} ({c['kind']}): {c['rule']}" for c in cats)
 batches = [sheets[i:i + SHEETS_PER_BATCH] for i in range(0, len(sheets), SHEETS_PER_BATCH)]
@@ -38,9 +44,7 @@ if "--only" in sys.argv:
 
 
 def ids_in(batch):
-    first = int(re.search(r"sheet_(\d+)", batch[0]).group(1)) * 30
-    last = (int(re.search(r"sheet_(\d+)", batch[-1]).group(1)) + 1) * 30
-    return [str(r["id"]) for r in inv[first:last]]
+    return [str(i) for sheet in batch for i in load(sheet[:-4] + ".json")]
 
 
 def run(n, batch):
@@ -48,6 +52,7 @@ def run(n, batch):
     want = ids_in(batch)
     if os.path.exists(out) and set(want) <= set(load(out, {})):
         return n, len(want), 0.0, "cached"
+    notes = [sheet[:-4] + ".txt" for sheet in batch if os.path.exists(sheet[:-4] + ".txt")]
     prompt = (
         "You sort a camera roll into folders. These are the folders, as key (kind): what goes in it\n"
         f"{folders}\n\n"
@@ -55,7 +60,10 @@ def run(n, batch):
         "Each sheet shows up to 30 square previews, each tagged in yellow with a number (its id). "
         "A tag with VIDEO is a video and must get a (video) folder. Every other tile is a photo and must get a "
         "(photo) folder. PNG usually means a screenshot. Give every id you see exactly one folder key from the list.\n\n"
-        "Reply with only a JSON object mapping id to folder key, like {\"12\": \"food\", \"13\": \"selfies\"}. No other text.")
+        + (("Also read these notes from the Photos app about some of the ids (its own caption and labels). "
+            "They are hints; trust what you see in the preview when they disagree:\n" + "\n".join(notes) + "\n\n")
+           if notes else "")
+        + "Reply with only a JSON object mapping id to folder key, like {\"12\": \"food\", \"13\": \"selfies\"}. No other text.")
     t0, why = time.time(), ""
     for attempt in range(4):  # Claude sometimes answers early (busy, rate limit): wait and ask again
         if attempt:
