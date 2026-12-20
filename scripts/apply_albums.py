@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from common import DATA, JEV_OUT, LABELS, WORK, append_line, categories, load, resolve_labels, save
 from photos_gateway import BATCH, PhotosGateway
 from photos_library import PhotoUUID, same_library
+from photos_rules import photos_view
 
 PLAN = os.path.join(WORK, "album-plan.json")
 JOURNAL = os.path.join(WORK, "album-journal.jsonl")
@@ -41,20 +42,30 @@ def now() -> str:
 
 
 def build_plan(recs, cats, labels, library, folder, skipped, by_photos, overrides, missing):
-    """The album plan (schemas/album-plan.v1.schema.json) from resolved labels."""
-    albums = {c["key"]: {"key": c["key"], "name": c["label"], "kind": c["kind"], "uuids": []} for c in cats}
+    """The album plan (schemas/album-plan.v1.schema.json) from resolved labels.
+
+    Categories that Photos already shows in a view of its own (photos_rules.PHOTOS_VIEWS) get no album;
+    their items are counted in left_to_photos instead.
+    """
+    albums = {c["key"]: {"key": c["key"], "name": c["label"], "kind": c["kind"], "uuids": []}
+              for c in cats if not photos_view(c)}
+    left = {c["key"]: {"key": c["key"], "view": photos_view(c), "count": 0} for c in cats if photos_view(c)}
     decided = {"photos": 0, "claude": 0, "catch_all": missing, "by_hand": 0}
     for r in recs:
         k = str(r["id"])
         key = labels[k]
-        albums[key]["uuids"].append(r["uuid"])
+        if key in left:
+            left[key]["count"] += 1
+        else:
+            albums[key]["uuids"].append(r["uuid"])
         if k in overrides:
             decided["by_hand"] += 1
         elif by_photos.get(k) == key:
             decided["photos"] += 1
     decided["claude"] = len(recs) - decided["photos"] - decided["by_hand"] - missing
     return {"version": 1, "created": now(), "library": library, "folder": folder,
-            "albums": list(albums.values()), "skipped": skipped, "decided_by": decided}
+            "albums": list(albums.values()), "skipped": skipped, "decided_by": decided,
+            "left_to_photos": list(left.values())}
 
 
 def journal_entry(plan, event, **extra):
@@ -142,6 +153,10 @@ def main():
           + (" (dry run, nothing changed)" if mode is Mode.DRY_RUN else ""))
     for a in plan["albums"]:
         print(f"  {a['name']:26} {len(a['uuids'])}")
+    shown = [x for x in plan["left_to_photos"] if x["count"]]
+    if shown:
+        print("Already in Photos' own views, so no album: "
+              + ", ".join(f"{x['view']} {x['count']}" for x in shown))
     d, s = plan["decided_by"], plan["skipped"]
     print(f"Sorted by Photos: {d['photos']}, by Claude: {d['claude']}, by hand: {d['by_hand']}, "
           f"no label (catch-all): {d['catch_all']}" + (f", {fixed} wrong-kind labels fixed" if fixed else ""))

@@ -10,7 +10,7 @@ Sort a macOS Photos library without exporting it, so iCloud Photos picks the res
 |---|---|---|
 | Report | `scripts/photos_report.py [--library PATH] [--json]` | Reads only |
 | Scan | `scripts/scan_photos.py [--library PATH] [--limit N]` | Reads only |
-| Label | `scripts/label_claude.py` (as before; Photos' own analysis decides first) | No |
+| Label | `scripts/label_claude.py` (as before; Photos' own analysis decides first, and its data goes to Claude as hints) | No |
 | Plan | `scripts/apply_albums.py` (a dry run: writes `work/album-plan.json`) | No |
 | Apply | `scripts/apply_albums.py --apply` | Adds to albums in the "Photo Sorter" folder |
 
@@ -57,21 +57,13 @@ Plan for /Users/me/Pictures/Photos Library.photoslibrary -> folder "Photo Sorter
 Run again with --apply to add them to albums in Photos.
 ```
 
-## Album names (`scripts/album_names.py`)
+## What becomes an album
 
-Photos gives an album only a name: its scripting has no date field. So dated albums carry the date at the start of the name, and sorting by name puts them in date order. Names stay under 32 characters; the subject gets shortened, never the date.
+Photos already has views that fill themselves: People & Pets, Selfies, Screenshots, Screen Recordings, Trips, Memories, Places and more. The sorter never rebuilds them as albums. Photos' own data (people, pets, trips, holidays, events, activities, moments, captions, labels) is input only: it sorts the obvious items for free and gives Claude hints for the rest.
 
-```
-Photo Sorter/
-  Selfies, Food & drinks, ...      categories: not dated
-  People/   2023 Katie, 2024 Katie, 2024 Katie & Suzy     a year per album, to watch kids grow up
-  Trips/    2024-07 Italy                                 the month the trip started
-  Holidays/ 2025 Christmas
-  Events/   2024-05 Birthday                              a month, since events repeat in a year
-  Seasons/  2024 Summer, 2024-25 Winter                   winter spans New Year
-```
-
-Dates come from when the photo was taken, in its local time. For groups of 2 or 3 people the name uses their first names joined by "&"; for more, "Katie, Suzy +3". The subfolders are planned, not built yet: the gateway still writes one level, and nested folders will use the same find-or-create-only rule.
+- Albums are made only for our categories that Photos has no view for: Food & drinks, Travel & nature, City & nights out, Home & everyday, Documents & receipts, Memes & saved posts, and the video categories except Screen recordings. Any category you add is always an album.
+- Items whose category matches a Photos view (`photos_rules.PHOTOS_VIEWS`: Selfies, People & family, Pets & animals, Other screenshots, Screen recordings) get no album. The plan counts them in `left_to_photos`.
+- Photos gives an album only a name (its scripting has no date field). None of these albums is tied to a time, so none is dated. If a time-bound album is ever added, its name starts with the date (`2024-07 …`), so sorting by name sorts by date.
 
 ## Non-goals
 

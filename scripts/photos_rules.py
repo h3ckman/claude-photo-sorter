@@ -1,4 +1,10 @@
-"""Step 1 of labelling in Photos mode: let Photos' own analysis decide what it already knows, for free.
+"""Photos mode: what Photos already knows, used as input to our categories, never copied as albums.
+
+Photos has its own views that fill themselves: People & Pets, Selfies, Screenshots, Screen Recordings,
+Trips, Memories and more. We don't rebuild any of them as albums. Photos' data is used only to decide
+our categories: it sorts the obvious items for free (step 1, the rules below) and gives Claude hints
+(caption, labels, trip, holidays, events, place) for the rest. Items whose category is one of Photos'
+own views get no album: PHOTOS_VIEWS says which.
 
 Pure functions, easy to test. Each rule targets one category key and is used only when that folder
 exists in categories.json with the right kind: rename or remove the folder and its rule switches
@@ -33,6 +39,23 @@ class Signals:
         p = rec["photos"]
         return cls(rec["kind"], p.get("selfie", False), p.get("screenshot", False), p.get("screen_recording", False),
                    tuple(p.get("pets", ())), tuple(p.get("document_types", ())), tuple(p.get("id_document_types", ())))
+
+
+# Standard categories that Photos already shows in a view of its own: category key -> (kind, Photos' view).
+# Items labelled with these get no album. A category you add yourself is always an album.
+PHOTOS_VIEWS: dict[str, tuple[Kind, str]] = {
+    "selfies": ("photo", "Selfies"),
+    "people": ("photo", "People"),
+    "pets": ("photo", "People & Pets"),
+    "screenshots": ("photo", "Screenshots"),
+    "vscreen": ("video", "Screen Recordings"),
+}
+
+
+def photos_view(category: dict) -> str | None:
+    """The Photos view that already holds this category's items, or None if it needs an album."""
+    kind, view = PHOTOS_VIEWS.get(category["key"], (None, None))
+    return view if kind == category["kind"] else None
 
 
 @dataclass(frozen=True)
@@ -83,7 +106,8 @@ def rule_labels(recs: list[dict], categories: list[dict]) -> dict[str, str]:
 
 
 def hints(f, max_labels: int = 6) -> str:
-    """One short line of what Photos knows about an item (PhotoFacts), shown to Claude next to its sheet."""
+    """One short line of what Photos knows about an item (PhotoFacts), shown to Claude next to its sheet.
+    People are counted, never named."""
     parts = []
     if f.caption:
         parts.append(f'caption "{f.caption}"')
@@ -91,6 +115,19 @@ def hints(f, max_labels: int = 6) -> str:
         parts.append("labels: " + ", ".join(f.labels[:max_labels]))
     if f.screenshot:
         parts.append("screenshot")
+    if f.selfie:
+        parts.append("selfie")
     if f.persons:
         parts.append(f"{len(f.persons)} known person(s)")
+    if f.pets:
+        parts.append("a known pet")
+    if f.trip:
+        parts.append("on a trip")
+    for name, values in (("holiday", f.holidays), ("event", f.events), ("activity", f.activities)):
+        if values:
+            parts.append(f"{name}: " + ", ".join(values[:3]))
+    if f.moment:
+        place = f.moment.split("|")[0].strip()
+        if place:
+            parts.append(f"place: {place}")
     return "; ".join(parts)

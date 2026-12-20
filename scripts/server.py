@@ -40,7 +40,7 @@ def plan_summary():
     if not plan:
         return None
     return {"folder": plan["folder"], "library": plan["library"], "skipped": plan["skipped"],
-            "decided_by": plan["decided_by"], "albums": [{"key": a["key"], "name": a["name"], "count": len(a["uuids"])}
+            "decided_by": plan["decided_by"], "left_to_photos": plan.get("left_to_photos", []), "albums": [{"key": a["key"], "name": a["name"], "count": len(a["uuids"])}
                                                          for a in plan["albums"]]}
 
 

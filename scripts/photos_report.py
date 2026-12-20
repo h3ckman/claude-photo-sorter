@@ -14,7 +14,7 @@ import argparse, atexit, collections, contextlib, json, os, random, shutil, sys,
 sys.path.insert(0, os.path.dirname(__file__))
 from common import ROOT, WORK, categories, save
 from photos_library import LibraryNotFound, Skip, captions_available, items, open_library, system_library_path
-from photos_rules import Signals, active_rules, decide
+from photos_rules import PHOTOS_VIEWS, Signals, active_rules, decide
 
 PER_CALL = 90  # files per Claude call, as label_claude.py does
 PEEK = os.path.join(ROOT, "dashboard", "peek")
@@ -116,7 +116,8 @@ for s in Skip:
     print(f"  {s.value:12} {n['skip_' + s.value]}")
 print("Sorted by Photos' own analysis (no Claude needed):")
 for r in rules:
-    print(f"  {r.name:18} -> {r.key:10} {by_rule[r.name]}")
+    view = PHOTOS_VIEWS.get(r.key, (None, None))[1]
+    print(f"  {r.name:18} -> {r.key:10} {by_rule[r.name]:>7}" + (f"  (Photos' own {view} view: no album)" if view else "  (album)"))
 print(f"Left for Claude: {n['for_claude']} items, about {calls} Claude calls of {PER_CALL}")
 print("Most common Photos labels:", ", ".join(f"{k} ({v})" for k, v in labels.most_common(25)) or "none")
 print("Photos' own organization (items that can go into albums):")

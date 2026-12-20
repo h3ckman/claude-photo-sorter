@@ -8,7 +8,7 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 2. **Ask before anything that costs money.** Jev (TypeSafe) is billed per file. Run `label_jev.py --estimate`, show the files and tokens, and wait for a yes.
 3. **Keep their photos private.** Never commit anything in `dashboard/data/`, `dashboard/peek/`, `work/` or `.env`.
 4. One question at a time, with numbered options they can answer with a number.
-5. **Photos library: albums only.** Read a `.photoslibrary` only through `scan_photos.py` or `photos_report.py` (osxphotos, from a temporary snapshot). Change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It only adds items to albums inside one "Photo Sorter" folder. Never remove, delete, import or edit anything in Photos, and never download originals from iCloud.
+5. **Photos library: albums only.** Read a `.photoslibrary` only through `scan_photos.py` or `photos_report.py` (osxphotos, from a temporary snapshot). Change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It only adds items to albums inside one "Photo Sorter" folder. Never remove, delete, import or edit anything in Photos, and never download originals from iCloud. Never rebuild what Photos already shows by itself (People & Pets, Selfies, Screenshots, Screen Recordings, Trips, Memories): Photos' own data only informs our categories.
 
 ## When someone gives you this repo's link (the usual case)
 
@@ -58,7 +58,7 @@ The open dashboard refreshes itself when these run.
 |---|---|
 | Look first (read-only) | `.venv/bin/python scripts/photos_report.py [--library PATH]` |
 | Scan | `.venv/bin/python scripts/scan_photos.py [--library PATH] [--limit 200]` |
-| Labels | `.venv/bin/python scripts/label_claude.py` (Photos' own analysis sorts selfies, screen recordings, documents and pets first) |
+| Labels | `.venv/bin/python scripts/label_claude.py` (Photos' own analysis sorts selfies, screen recordings, documents and pets first; the rest goes to Claude with Photos' captions, labels, trips, holidays and places as hints) |
 | Plan (dry run) | `.venv/bin/python scripts/apply_albums.py` (writes `work/album-plan.json`; show it to them) |
 | Create albums | `.venv/bin/python scripts/apply_albums.py --apply` (only after their yes) |
 

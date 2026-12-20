@@ -35,6 +35,20 @@
         "no_preview": {"type": "integer", "minimum": 0}
       }
     },
+    "left_to_photos": {
+      "type": "array",
+      "description": "Categories Photos already shows in a view of its own (People, Selfies, ...). Their items get no album. Added after the first v1 plans; readers treat a missing list as empty.",
+      "items": {
+        "type": "object",
+        "required": ["key", "view", "count"],
+        "additionalProperties": false,
+        "properties": {
+          "key": {"type": "string", "minLength": 1},
+          "view": {"type": "string", "minLength": 1, "description": "Name of the view in Photos"},
+          "count": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
     "decided_by": {
       "type": "object",
       "required": ["photos", "claude", "catch_all", "by_hand"],

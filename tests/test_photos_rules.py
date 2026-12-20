@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from photos_rules import Signals, active_rules, decide, hints, rule_labels
+from photos_rules import Signals, active_rules, decide, hints, photos_view, rule_labels
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STANDARD = json.load(open(os.path.join(ROOT, "categories.json")))
@@ -42,9 +42,26 @@ def test_rule_labels_only_touch_photos_records():
     assert rule_labels(recs, STANDARD) == {"0": "selfies"}
 
 
+def facts(**kw):
+    base = dict(caption="", labels=(), screenshot=False, selfie=False, persons=(), pets=(), trip=False,
+                holidays=(), events=(), activities=(), moment=None)
+    return SimpleNamespace(**(base | kw))
+
+
 def test_hints_say_what_photos_knows_without_names():
-    f = SimpleNamespace(caption="A dog on a beach", labels=("Dog", "Beach", "Sky"), screenshot=False,
-                        persons=("Sam", "Alex"))
-    h = hints(f)
-    assert h == 'caption "A dog on a beach"; labels: Dog, Beach, Sky; 2 known person(s)'
-    assert "Sam" not in h
+    h = hints(facts(caption="A dog on a beach", labels=("Dog", "Beach", "Sky"), persons=("Sam", "Alex"),
+                    pets=("Biscuit",), trip=True, holidays=("Christmas",), moment="Cornwall|St Ives"))
+    assert h == ('caption "A dog on a beach"; labels: Dog, Beach, Sky; 2 known person(s); a known pet; '
+                 "on a trip; holiday: Christmas; place: Cornwall")
+    assert "Sam" not in h and "Biscuit" not in h
+
+
+def test_no_hints_when_photos_knows_nothing():
+    assert hints(facts()) == ""
+
+
+def test_photos_own_views_are_never_albums():
+    by_key = {c["key"]: c for c in STANDARD}
+    assert {k for k, c in by_key.items() if photos_view(c)} == {"selfies", "people", "pets", "screenshots", "vscreen"}
+    assert photos_view({"key": "selfies", "kind": "video"}) is None  # same key, other kind: ours
+    assert photos_view({"key": "kids", "kind": "photo"}) is None     # folders you add are always albums

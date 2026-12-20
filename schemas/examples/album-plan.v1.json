@@ -4,9 +4,10 @@
  "library": "/Users/you/Pictures/Photos Library.photoslibrary",
  "folder": "Photo Sorter",
  "albums": [
-  {"key": "selfies", "name": "Selfies", "kind": "photo", "uuids": ["6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"]},
-  {"key": "vscreen", "name": "Screen recordings", "kind": "video", "uuids": []}
+  {"key": "food", "name": "Food & drinks", "kind": "photo", "uuids": ["6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"]},
+  {"key": "vclips", "name": "Everyday clips", "kind": "video", "uuids": []}
  ],
+ "left_to_photos": [{"key": "selfies", "view": "Selfies", "count": 2}],
  "skipped": {"hidden": 1, "shared": 0, "no_preview": 0},
- "decided_by": {"photos": 1, "claude": 0, "catch_all": 0, "by_hand": 0}
+ "decided_by": {"photos": 2, "claude": 1, "catch_all": 0, "by_hand": 0}
 }

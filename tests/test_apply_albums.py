@@ -123,7 +123,9 @@ def test_build_plan_matches_schema_and_counts():
     plan = build_plan(recs, CATS, labels, LIB, "Photo Sorter", {"hidden": 1, "shared": 0, "no_preview": 2},
                       by_photos={"0": "selfies", "4": "food"}, overrides={"4": "selfies"}, missing=1)
     jsonschema.validate(plan, schema("album-plan.v1.schema.json"))
-    assert {a["key"]: len(a["uuids"]) for a in plan["albums"]} == {"selfies": 2, "food": 2, "other": 1, "vclips": 0}
+    # selfies are one of Photos' own views: counted, never made into an album
+    assert {a["key"]: len(a["uuids"]) for a in plan["albums"]} == {"food": 2, "other": 1, "vclips": 0}
+    assert plan["left_to_photos"] == [{"key": "selfies", "view": "Selfies", "count": 2}]
     assert plan["decided_by"] == {"photos": 1, "claude": 2, "catch_all": 1, "by_hand": 1}
 
 

@@ -636,6 +636,8 @@ function albumsCard() {
     failed && reason ? el("p", { class: "meta stop" }, reason) : null,
     failed && !reason ? el("pre", { class: "log" }, (j.log || []).slice(-6).join("\n")) : null,
     el("ul", { class: "album-list" }, albums.map(a => el("li", {}, el("span", {}, (catBy[a.key] || {}).emoji || "📁", " ", a.name), el("b", {}, fmt(a.count))))),
+    (plan.left_to_photos || []).some(x => x.count) ? el("p", { class: "meta" }, "Already in Photos' own views, so no album: "
+      + plan.left_to_photos.filter(x => x.count).map(x => `${x.view} ${fmt(x.count)}`).join(" · ")) : null,
     el("p", { class: "meta" }, `Sorted by Photos ${fmt(d.photos)} · by Claude ${fmt(d.claude)}` + (d.by_hand ? ` · by you ${fmt(d.by_hand)}` : "")
       + (d.catch_all ? ` · unlabelled ${fmt(d.catch_all)}` : "")),
     sk.hidden + sk.shared + sk.no_preview ? el("p", { class: "meta" },
