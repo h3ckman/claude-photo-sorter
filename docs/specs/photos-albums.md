@@ -57,6 +57,22 @@ Plan for /Users/me/Pictures/Photos Library.photoslibrary -> folder "Photo Sorter
 Run again with --apply to add them to albums in Photos.
 ```
 
+## Album names (`scripts/album_names.py`)
+
+Photos gives an album only a name: its scripting has no date field. So dated albums carry the date at the start of the name, and sorting by name puts them in date order. Names stay under 32 characters; the subject gets shortened, never the date.
+
+```
+Photo Sorter/
+  Selfies, Food & drinks, ...      categories: not dated
+  People/   2023 Katie, 2024 Katie, 2024 Katie & Suzy     a year per album, to watch kids grow up
+  Trips/    2024-07 Italy                                 the month the trip started
+  Holidays/ 2025 Christmas
+  Events/   2024-05 Birthday                              a month, since events repeat in a year
+  Seasons/  2024 Summer, 2024-25 Winter                   winter spans New Year
+```
+
+Dates come from when the photo was taken, in its local time. For groups of 2 or 3 people the name uses their first names joined by "&"; for more, "Katie, Suzy +3". The subfolders are planned, not built yet: the gateway still writes one level, and nested folders will use the same find-or-create-only rule.
+
 ## Non-goals
 
 - Removing items from albums, or deleting albums, folders or photos. Undo means deleting the "Photo Sorter" folder in Photos by hand.
