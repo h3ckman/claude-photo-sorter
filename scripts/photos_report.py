@@ -7,18 +7,21 @@ saves the numbers to work/photos-report.json in this repo.
 Prints what is in it, how much of it has a preview on this Mac, how many items Photos' own analysis
 can sort by itself, and how many Claude calls the rest would take.
 """
-import argparse, atexit, collections, contextlib, json, os, sys
+import argparse, atexit, collections, contextlib, json, os, random, shutil, sys, time
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import WORK, categories, save
+from common import ROOT, WORK, categories, save
 from photos_library import LibraryNotFound, Skip, captions_available, items, open_library, system_library_path
 from photos_rules import Signals, active_rules, decide
 
 PER_CALL = 90  # files per Claude call, as label_claude.py does
+PEEK = os.path.join(ROOT, "dashboard", "peek")
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--library", help="path to a .photoslibrary (default: your System Photo Library)")
 ap.add_argument("--json", action="store_true", help="print the numbers as JSON")
+ap.add_argument("--peek", action="store_true",
+                help="for the dashboard: skip captions (faster) and make a few tiny previews in dashboard/peek/")
 args = ap.parse_args()
 
 snapshot = contextlib.ExitStack()
@@ -27,8 +30,9 @@ try:
     db = snapshot.enter_context(open_library(args.library or system_library_path()))
 except LibraryNotFound as e:
     sys.exit(str(e))
-with_caption = captions_available(db)
+with_caption = captions_available(db) and not args.peek
 rules = active_rules(categories())
+previews = []
 
 n = collections.Counter()
 by_rule = collections.Counter()
@@ -45,6 +49,9 @@ for f in items(db, with_caption):
     if f.skip:
         n["skip_" + f.skip.value] += 1
         continue
+    n["bytes"] += f.bytes
+    n["sortable_" + f.kind] += 1
+    previews.append(f.preview)
     d = decide(Signals.from_facts(f), rules)
     if d:
         by_rule[d.rule] += 1
@@ -53,7 +60,20 @@ for f in items(db, with_caption):
 n["trash"] = len(db.photos(intrash=True))
 calls = -(-n["for_claude"] // PER_CALL)
 
+peeks = []
+if args.peek:  # 60 random 64px squares for the dashboard's sphere, like server.peek() makes for folders
+    from PIL import Image, ImageOps
+    shutil.rmtree(PEEK, ignore_errors=True)
+    os.makedirs(PEEK)
+    stamp = int(time.time())
+    for i, path in enumerate(random.Random(3).sample(previews, min(60, len(previews)))):
+        with Image.open(path) as im:
+            im.draft("RGB", (160, 160))
+            ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (64, 64)).save(os.path.join(PEEK, f"{i}.jpg"), quality=70)
+        peeks.append(f"peek/{i}.jpg?{stamp}")
+
 out = {
+    "previews": peeks,
     "library": db.library_path, "photos_version": db.photos_version, "captions_available": with_caption,
     "counts": dict(n), "sorted_by_photos": dict(by_rule), "claude_calls": calls,
     "top_labels": labels.most_common(40),

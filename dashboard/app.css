@@ -195,3 +195,17 @@ input, textarea, select { font: 13px var(--font); }
   .topbar .mx-pill { display: none; }
   #btnNew { width: 34px; padding: 0; font-size: 0; gap: 0; }
 }
+
+/* Photos mode: library choice in setup, album review after sorting */
+.photos-src { flex-wrap: wrap; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--chip-border); }
+.photos-src .meta { flex-basis: 100%; }
+.panel.is-done { align-items: flex-end; }
+.run.albums { width: min(440px, 100%); }
+.run.albums .run-h b { display: inline-flex; align-items: center; gap: 6px; }
+.run.albums .run-h svg { width: 14px; height: 14px; color: var(--green); }
+.run.albums .meta { display: block; line-height: 1.45; }
+.run.albums > .mx-btn { margin-top: 12px; }
+.album-list { margin: 10px 0 6px; padding: 0; list-style: none; max-height: 150px; overflow: auto; columns: 2; column-gap: 18px; font-size: 12.5px; }
+.album-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; break-inside: avoid; }
+.album-list b { font-variant-numeric: tabular-nums; }
+.run.albums .meta.stop { color: var(--brand); margin: 8px 0; }

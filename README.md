@@ -40,6 +40,17 @@ It shows how long it usually takes, then sorts on its own while you watch every 
 - **iPhone or Apple Photos:** in Photos on your Mac, select all, then File > Export > Export Unmodified Originals, into a new folder.
 </details>
 
+## Sort your Photos library into albums (Mac)
+
+Don't want to export? The sorter can read your Photos library in place and put everything into **albums**, which iCloud Photos syncs to your iPhone and other devices.
+
+- **Your photos aren't changed, moved, exported or downloaded.** The sorter reads a temporary copy of the library's database and the small previews Photos keeps on your Mac.
+- **Photos sorts what it already knows.** It uses Photos' own analysis for selfies, screen recordings, documents and pets. Claude looks at the rest, with Photos' captions as hints.
+- **You check the albums before anything happens.** Nothing in Photos changes until you press **Create albums in Photos**. It then only adds photos to albums inside one new **Photo Sorter** folder.
+- **To undo,** delete that folder in Photos. The albums go, your photos stay.
+
+Set up once with `./setup.sh --photos`. Then give the app you run it from (Terminal, or Claude) **Full Disk Access** in System Settings > Privacy & Security. In the dashboard, press **Use my Photos library**. Hidden photos, shared-album photos and anything without a preview on your Mac are left out and counted.
+
 ## Using it again
 
 The dashboard lives at **http://127.0.0.1:8765** while it's running. To open it again later, either:
@@ -92,7 +103,9 @@ Want a look without your own photos? Run `./start.sh --demo`.
 ./start.sh          # opens http://127.0.0.1:8765
 ```
 
-Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+, and ffmpeg for video previews (`brew install ffmpeg`).
+Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`, and for Photos albums `photos_report.py`, `scan_photos.py`, `apply_albums.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+ (3.10+ for Photos albums), and ffmpeg for video previews (`brew install ffmpeg`).
+
+Tests: `.venv/bin/pip install -r requirements-dev.txt`, then `.venv/bin/python -m pytest tests`.
 
 ## License
 

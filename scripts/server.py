@@ -6,7 +6,7 @@ build folders) with live progress, edit folders, browse photos at full size, mov
 photo to another folder, and open folders in Finder.
 Listens on 127.0.0.1 only: nothing is reachable from other computers.
 """
-import glob, hashlib, io, json, mimetypes, os, random, re, shutil, subprocess, sys, threading, time, urllib.parse
+import glob, hashlib, importlib.util, io, json, mimetypes, os, random, re, shutil, subprocess, sys, threading, time, urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -17,6 +17,7 @@ DASH = os.path.join(ROOT, "dashboard")
 PEEK = os.path.join(DASH, "peek")
 OVERRIDES = os.path.join(WORK, "overrides.json")
 SCRIPTS = os.path.join(ROOT, "scripts")
+PLAN = os.path.join(WORK, "album-plan.json")  # Photos mode: what apply_albums.py will add
 PY = sys.executable
 job = {"step": None, "running": False, "log": [], "code": None, "phase": None, "phases": [], "done": 0, "total": 0,
        "started": None, "phase_started": None, "timings": {}}
@@ -29,11 +30,30 @@ def has_jev_key():
     return os.path.exists(env) and bool(re.search(r"^(JEV_KEY|TYPESAFE_API_KEY)=\S", open(env).read(), re.M))
 
 
+def photos_available():
+    """Photos mode needs a Mac and osxphotos (./setup.sh --photos)."""
+    return sys.platform == "darwin" and importlib.util.find_spec("osxphotos") is not None
+
+
+def plan_summary():
+    plan = load(PLAN)
+    if not plan:
+        return None
+    return {"folder": plan["folder"], "library": plan["library"], "skipped": plan["skipped"],
+            "decided_by": plan["decided_by"], "albums": [{"key": a["key"], "name": a["name"], "count": len(a["uuids"])}
+                                                         for a in plan["albums"]]}
+
+
 def state():
     inv = load(os.path.join(DATA, "inventory.json"), [])
     src = load(os.path.join(DATA, "source.json"), {})
     claude_files = glob.glob(os.path.join(LABELS, "*.json"))
+    photos_mode = src.get("mode") == "photos"
     return {
+        "mode": "photos" if photos_mode else "folder",
+        "photos_available": photos_available(),
+        "plan": plan_summary() if photos_mode else None,
+        "albums": src.get("albums"),  # Photos mode: set once albums were created
         "categories": load(CATEGORIES, []),
         "source": src.get("source"), "limit": src.get("limit"), "sorted": src.get("sorted"),
         "files": len(inv), "bytes": sum(r["bytes"] for r in inv),
@@ -42,7 +62,8 @@ def state():
             "dupes": os.path.exists(os.path.join(DATA, "dupes.json")),
             "label": bool(claude_files) or os.path.exists(JEV_OUT),
             "jev_labels": os.path.exists(JEV_OUT),
-            "apply": bool(src.get("sorted")) and os.path.exists(os.path.join(DATA, "labels.json")),
+            "apply": (os.path.exists(PLAN) if photos_mode else bool(src.get("sorted")))
+                     and os.path.exists(os.path.join(DATA, "labels.json")),
         },
         "jev_key": has_jev_key(),
         "claude_cli": bool(shutil.which("claude")),
@@ -111,6 +132,11 @@ def sort_all(args):
     dest = (args.get("dest") or "").strip()
     limit = int(args.get("limit") or 0)
     labeler = args.get("labeler") or "claude"
+    photos = args.get("mode") == "photos"
+    if photos and not photos_available():
+        raise ValueError("Sorting into Photos albums needs ./setup.sh --photos first.")
+    if photos and not (source.endswith(".photoslibrary") and os.path.isdir(os.path.expanduser(source))):
+        raise ValueError("Choose your Photos library first.")
     if not source or not os.path.isdir(os.path.expanduser(source)):
         raise ValueError("Choose the folder with your photos first.")
     if labeler == "claude" and not shutil.which("claude"):
@@ -120,20 +146,23 @@ def sort_all(args):
     src = load(os.path.join(DATA, "source.json"), {})
     have = os.path.exists(os.path.join(DATA, "inventory.json"))
     need_scan = not have or src.get("source") != os.path.expanduser(source) or int(src.get("limit") or 0) != limit
-    phases = (["scan"] if need_scan else []) + ["dupes", "label", "apply"]
+    # Photos mode: Photos finds its own duplicates, and the last step is a dry-run plan, not a copy
+    phases = (["scan"] if need_scan else []) + (["label", "plan"] if photos else ["dupes", "label", "apply"])
+    scan = [os.path.join(SCRIPTS, "scan_photos.py"), "--library", source] if photos else [os.path.join(SCRIPTS, "scan.py"), source]
 
     def body():
         def fail(code):
             job.update(running=False, code=code)
         if need_scan:
             clear_library()
-            if run_phase("scan", [os.path.join(SCRIPTS, "scan.py"), source] + (["--limit", str(limit)] if limit else [])):
+            if run_phase("scan", scan + (["--limit", str(limit)] if limit else [])):
                 return fail(1)
-        if run_phase("dupes", [os.path.join(SCRIPTS, "dupes.py")]):
+        if not photos and run_phase("dupes", [os.path.join(SCRIPTS, "dupes.py")]):
             return fail(1)
         marker = os.path.join(LABELS, ".categories")
         if load(marker) != categories_fingerprint():  # folders changed since the last labels
             shutil.rmtree(LABELS, ignore_errors=True)
+            shutil.rmtree(os.path.join(WORK, "sheets"), ignore_errors=True)  # Photos' rules may sort different files now
             if os.path.exists(JEV_OUT):
                 os.remove(JEV_OUT)
         os.makedirs(LABELS, exist_ok=True)
@@ -144,10 +173,38 @@ def sort_all(args):
             if not total or len(live_labels()) < 0.95 * total:
                 return fail(1)
             job["log"].append(f"A few files could not be labelled; they go to the catch-all folders.")
-        if run_phase("apply", [os.path.join(SCRIPTS, "apply.py"), dest]):
+        if photos:
+            if run_phase("plan", [os.path.join(SCRIPTS, "apply_albums.py")]):  # dry run: changes nothing in Photos
+                return fail(1)
+        elif run_phase("apply", [os.path.join(SCRIPTS, "apply.py"), dest]):
             return fail(1)
         job.update(running=False, code=0, phase="done")
     start_job("sort", phases, body)
+
+
+def create_albums():
+    """The one step that changes Photos: adds the planned items to albums (apply_albums.py --apply)."""
+    if load(os.path.join(DATA, "source.json"), {}).get("mode") != "photos" or not os.path.exists(PLAN):
+        raise ValueError("Sort your Photos library first, then create the albums.")
+
+    def body():
+        code = run_phase("albums", [os.path.join(SCRIPTS, "apply_albums.py"), "--apply"])
+        job.update(running=False, code=code, phase="done" if code == 0 else "albums")
+    start_job("albums", ["albums"], body)
+
+
+def peek_photos(library):
+    """Count a Photos library (read-only, from a snapshot) and make a few tiny previews."""
+    cmd = [PY, os.path.join(SCRIPTS, "photos_report.py"), "--peek", "--json"] + (["--library", library] if library else [])
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+    if r.returncode != 0:
+        raise ValueError((r.stderr.strip().splitlines() or ["Could not read the Photos library."])[-1])
+    rep = json.loads(r.stdout)
+    n = rep["counts"]
+    return {"source": rep["library"], "photos": n.get("sortable_photo", 0), "videos": n.get("sortable_video", 0),
+            "bytes": n.get("bytes", 0), "previews": rep["previews"], "skipped": {k[5:]: v for k, v in n.items() if k.startswith("skip_")},
+            "sorted_by_photos": sum(rep["sorted_by_photos"].values()), "for_claude": n.get("for_claude", 0),
+            "claude_calls": rep["claude_calls"]}
 
 
 def run_single(step, args):
@@ -335,6 +392,10 @@ class H(SimpleHTTPRequestHandler):
                 run_single(body.get("step"), body)
             elif p == "/api/peek":
                 return self.send_json(peek(body.get("source", "")))
+            elif p == "/api/peek_photos":
+                return self.send_json(peek_photos((body.get("library") or "").strip() or None))
+            elif p == "/api/albums":
+                create_albums()
             elif p == "/api/categories":
                 cats = body["categories"]
                 keys = [c["key"] for c in cats]
@@ -345,15 +406,24 @@ class H(SimpleHTTPRequestHandler):
                 save(CATEGORIES, cats)
                 save(os.path.join(DATA, "categories.json"), cats)
             elif p == "/api/move":
+                src = load(os.path.join(DATA, "source.json"), {})
+                if src.get("mode") == "photos" and src.get("albums"):
+                    raise ValueError("That photo is already in its album. Change it in Photos.")
                 ov = load(OVERRIDES, {})
                 ov[str(body["id"])] = body["key"]
                 save(OVERRIDES, ov)
                 labels = load(os.path.join(DATA, "labels.json"), {})
                 labels[str(body["id"])] = body["key"]
                 save(os.path.join(DATA, "labels.json"), labels)
+                if src.get("mode") == "photos":  # refresh the album plan (a dry run: changes nothing in Photos)
+                    r = subprocess.run([PY, os.path.join(SCRIPTS, "apply_albums.py")], capture_output=True, text=True, cwd=ROOT)
+                    if r.returncode:
+                        raise ValueError((r.stderr.strip().splitlines() or ["Could not update the album plan."])[-1])
             elif p == "/api/open":
                 src = load(os.path.join(DATA, "source.json"), {})
-                if body.get("id") is not None:
+                if src.get("mode") == "photos":
+                    subprocess.run(["open", "-a", "Photos"])
+                elif body.get("id") is not None:
                     rec = next(r for r in load(os.path.join(DATA, "inventory.json")) if r["id"] == int(body["id"]))
                     open_path(rec["path"], reveal=True)
                 elif src.get("sorted"):

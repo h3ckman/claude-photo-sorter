@@ -151,6 +151,11 @@ def main():
         return
 
     from photos_gateway import PhotoScriptGateway
+    from photos_library import last_opened_library_path
+    open_now = last_opened_library_path()  # checked again in apply(); this first check runs before Photos is started
+    if not same_library(open_now, plan["library"]):
+        sys.exit(f"Stopped before changing anything: Photos is set to open another library ({open_now or 'unknown'}). "
+                 f"Quit Photos, hold Option while opening it, choose {plan['library']}, then try again.")
     try:
         added = apply(plan, PhotoScriptGateway(), progress=lambda line: print(line, flush=True))
     except ApplyRefused as e:

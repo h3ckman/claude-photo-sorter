@@ -62,7 +62,9 @@ $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "
 let S = {};                                 // server state
 let mode = "loading";                       // setup | running | done
 let cats = [], catBy = {}, items = [], byId = {}, dupeIds = new Set(), labels = {};
-const pick = { source: null, dest: null, peek: null, advanced: false, labeler: "claude", sample: false, typing: null };
+const pick = { mode: "folder", source: null, dest: null, peek: null, advanced: false, labeler: "claude", sample: false, typing: null };
+const PHOTOS_DEST = "photos";                // Photos mode has no destination folder: albums go into Photos
+const photosMode = () => mode === "setup" ? pick.mode === "photos" : S.mode === "photos";
 let tiles = [], run = "idle", order = [], released = 0, landed = 0, t0 = 0;
 const queue = [], flown = new Set();
 const stats = { photos: 0, videos: 0, dupes: 0, saved: 0 };
@@ -104,10 +106,12 @@ function setPill(kind, text) {
 }
 function setHeader() {
   const src = mode === "setup" ? pick.source : S.source;
-  $("source").textContent = src ? tilde(src) + (S.limit && mode !== "setup" ? ` · sample of ${fmt(S.limit)}` : "") : "";
+  const shown = src && photosMode() ? "Photos · " + src.split("/").pop().replace(/\.photoslibrary$/, "") : tilde(src);
+  $("source").textContent = src ? shown + (S.limit && mode !== "setup" ? ` · sample of ${fmt(S.limit)}` : "") : "";
   $("total").hidden = !items.length || mode === "setup";
   $("total").textContent = fmt(items.length);
-  $("btnOpen").hidden = !(mode === "done" && S.sorted);
+  $("btnOpen").hidden = !(mode === "done" && (photosMode() ? S.albums : S.sorted));
+  $("btnOpen").lastChild.textContent = photosMode() ? "Open Photos" : "Open sorted folder";
   $("btnNew").hidden = mode !== "done";
   $("k-checked-s").textContent = items.length && mode !== "setup" ? size(items.reduce((s, r) => s + r.bytes, 0)) + " in total" : "photos & videos";
   document.body.dataset.mode = mode;
@@ -221,7 +225,7 @@ function showDone(celebrateNow) {
   $("chipD").textContent = `🗂️ ${fmt(stats.dupes)} duplicates`;
   $("chipS").textContent = `💾 ${size(stats.saved)} freed`;
   if (celebrateNow) { countUp($("bigN"), items.length, 900); confetti(); } else $("bigN").textContent = fmt(items.length);
-  setPill("live", "Sorted");
+  setPill("live", photosMode() && !DEMO && !S.albums ? "Planned · albums not made yet" : "Sorted");
 }
 function celebrate() { run = "idle"; finishing = false; mode = "done"; setHeader(); renderPanel(); showDone(true); }
 
@@ -288,8 +292,13 @@ function confetti() {
 /* ---------- time estimate ----------
    Measured on a 2020 MacBook with 1,136 files (10.7 GB): scan 125 s, duplicates 6 s,
    Claude labels about 12 s per 90 files with 4 at a time, building folders 20 s. */
-function phaseEstimates(files, bytes, scan = true) {
+function phaseEstimates(files, bytes, scan = true, photos = false) {
   const batches = Math.ceil(Math.ceil(files / 30) / 3);
+  if (photos) return {  // Photos mode reads small previews (no hashing of originals) and only plans at the end
+    scan: scan ? 6 + files * 0.012 : 0,
+    label: 12 + files * 0.012 + Math.ceil(batches / 4) * 14,
+    plan: 3 + files * 0.001,
+  };
   return {
     scan: scan ? 4 + files * 0.025 + bytes / 1e9 * 9 : 0,
     dupes: 2 + Math.pow(files / 1000, 2) * 4,
@@ -297,7 +306,8 @@ function phaseEstimates(files, bytes, scan = true) {
     apply: 2 + files * 0.018,
   };
 }
-const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders" };
+const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders",
+  plan: "Planning your albums", albums: "Adding to albums in Photos" };
 function overallProgress() {
   const j = S.job || {}; if (!j.phases || !j.phases.length) return 0;
   const est = runEstimates(), total = j.phases.reduce((s, p) => s + est[p], 0) || 1;
@@ -309,7 +319,7 @@ function overallProgress() {
   return j.phase === "done" ? 1 : Math.min(1, done / total);
 }
 let runInfo = { files: 0, bytes: 0 };
-function runEstimates() { return phaseEstimates(runInfo.files, runInfo.bytes, (S.job.phases || []).includes("scan")); }
+function runEstimates() { return phaseEstimates(runInfo.files, runInfo.bytes, (S.job.phases || []).includes("scan"), (S.job.phases || []).includes("plan")); }
 function remaining() {
   const j = S.job, est = runEstimates();
   let left = 0, seen = false;
@@ -330,6 +340,7 @@ function renderPanel() {
   panel.className = "panel is-" + mode;
   if (mode === "setup") return panel.replaceChildren(setupCard());
   if (mode === "running") return panel.replaceChildren(runCard());
+  if (mode === "done" && photosMode() && !DEMO) return panel.replaceChildren(albumsCard());
   panel.replaceChildren();
 }
 
@@ -350,20 +361,34 @@ function setupCard() {
     box.append(el("div", { class: "q" }, el("span", { class: "n" }, "1"), el("div", {},
       el("h2", {}, "Choose your photos"),
       el("p", {}, "A Google Photos or Apple Photos export, or any folder with photos and videos. Nothing in it gets moved or deleted."))));
-    if (mac && pick.typing !== "source") box.append(el("div", { class: "acts" },
+    if (mac && pick.typing !== "source" && pick.typing !== "library") box.append(el("div", { class: "acts" },
       el("button", { class: "mx-btn solid big-btn", onclick: () => pickFolder("source") }, icon("folder"), "Choose folder"), typeLink("source")));
+    else if (pick.typing === "library") box.append(libraryBox());
     else box.append(pathBox("source", "/Users/you/Pictures/Camera roll"));
+    if (mac && pick.typing !== "library") box.append(el("div", { class: "acts photos-src" },
+      el("button", { class: "mx-btn big-btn", onclick: () => chooseLibrary(null) }, icon("images"), "Use my Photos library"),
+      el("button", { class: "linkish", onclick: () => { pick.typing = "library"; renderPanel(); } }, "or another library"),
+      el("p", { class: "meta" }, "Sorts into albums that iCloud syncs. Your photos aren't changed, moved or exported.")));
     if (S.source && S.source !== pick.source) box.append(el("button", { class: "linkish recent", onclick: () => choose("source", S.source) }, `Last time: ${tilde(S.source)}`));
     return box;
   }
   const pk = pick.peek;
+  const lib = pick.mode === "photos";
   box.append(el("div", { class: "q done" }, el("span", { class: "n" }, icon("check")), el("div", {},
-    el("h3", {}, "Photos"), el("div", { class: "picked", title: pick.source }, icon("folder"), el("span", {}, tilde(pick.source))),
-    pk ? el("p", { class: "meta" }, `${fmt(pk.photos)} photos · ${fmt(pk.videos)} videos · ${size(pk.bytes)}`) : el("p", { class: "meta" }, "Counting…")),
-    el("button", { class: "linkish", onclick: () => { pick.source = pick.peek = pick.dest = null; pick.typing = null; resetStageForSetup(); renderPanel(); } }, "Change")));
+    el("h3", {}, lib ? "Photos library" : "Photos"),
+    el("div", { class: "picked", title: pick.source }, icon(lib ? "images" : "folder"), el("span", {}, tilde(pick.source))),
+    pk ? el("p", { class: "meta" }, `${fmt(pk.photos)} photos · ${fmt(pk.videos)} videos · ${size(pk.bytes)}`) : el("p", { class: "meta" }, lib ? "Reading the library…" : "Counting…"),
+    lib && pk ? el("p", { class: "meta" }, `Photos already knows where ${fmt(pk.sorted_by_photos)} go; Claude looks at ${fmt(pk.for_claude)}.`) : null,
+    lib && pk && Object.values(pk.skipped).some(Boolean) ? el("p", { class: "meta" },
+      `Left out: ${fmt(pk.skipped.hidden || 0)} hidden, ${fmt(pk.skipped.shared || 0)} shared, ${fmt(pk.skipped.no_preview || 0)} without a preview on this Mac.`) : null),
+    el("button", { class: "linkish", onclick: () => { pick.mode = "folder"; pick.source = pick.peek = pick.dest = null; pick.typing = null; resetStageForSetup(); renderPanel(); } }, "Change")));
 
   // 2. where to save
-  if (!pick.dest) {
+  if (lib) {
+    box.append(el("div", { class: "q done" }, el("span", { class: "n" }, icon("check")), el("div", {},
+      el("h3", {}, "Albums go into"), el("div", { class: "picked" }, icon("folder"), el("span", {}, "Photo Sorter (a folder in Photos)")),
+      el("p", { class: "meta" }, "You see the albums before anything is added. Nothing in Photos changes until you press Create albums."))));
+  } else if (!pick.dest) {
     box.append(el("div", { class: "q" }, el("span", { class: "n" }, "2"), el("div", {},
       el("h2", {}, "Where should the sorted copies go?"),
       el("p", {}, "Your originals stay where they are. On a Mac the copies take no extra space."))));
@@ -375,14 +400,14 @@ function setupCard() {
     else box.append(pathBox("dest", sug), el("button", { class: "linkish", onclick: () => choose("dest", sug) }, `Use ${tilde(sug)}`));
     return box;
   }
-  box.append(el("div", { class: "q done" }, el("span", { class: "n" }, icon("check")), el("div", {},
+  else box.append(el("div", { class: "q done" }, el("span", { class: "n" }, icon("check")), el("div", {},
     el("h3", {}, "Sorted copies go to"), el("div", { class: "picked", title: pick.dest }, icon("folder"), el("span", {}, tilde(pick.dest)))),
     el("button", { class: "linkish", onclick: () => { pick.dest = null; pick.typing = null; renderPanel(); } }, "Change")));
 
   // 3. start
   const files = pk ? (pick.sample ? Math.min(200, pk.photos + pk.videos) : pk.photos + pk.videos) : 0;
   const bytes = pk ? pk.bytes * (files / Math.max(1, pk.photos + pk.videos)) : 0;
-  const est = phaseEstimates(files, bytes, true), total = Object.values(est).reduce((a, b) => a + b, 0);
+  const est = phaseEstimates(files, bytes, true, lib), total = Object.values(est).reduce((a, b) => a + b, 0);
   box.append(el("div", { class: "start" },
     el("button", { class: "mx-btn solid big-btn wide", onclick: startSorting }, icon("play"), "Start sorting"),
     el("p", { class: "meta" }, icon("clock"), pk ? ` Usually ${roughly(total)} for ${fmt(files)} files` : " Counting files…")));
@@ -443,10 +468,29 @@ async function pickFolder(key) {
     if (r.path) await choose(key, r.path);
   } catch (e) {}
 }
+function libraryBox() {
+  const input = el("input", { class: "field", placeholder: "/Users/you/Pictures/Photos Library.photoslibrary", value: "" });
+  const use = el("button", { class: "mx-btn small solid", onclick: () => chooseLibrary(input.value.trim()) }, "Use");
+  input.onkeydown = e => { if (e.key === "Enter") use.click(); if (e.key === "Escape") { pick.typing = null; renderPanel(); } };
+  setTimeout(() => input.focus(), 30);
+  return el("div", { class: "typed" }, input, use);
+}
+async function chooseLibrary(path) {  // null: the System Photo Library, the one iCloud syncs
+  if (!S.photos_available) return toast("Sorting into Photos albums needs a one-time setup: run ./setup.sh --photos");
+  if (path === "") return toast("Type the path of a .photoslibrary first.");
+  Object.assign(pick, { mode: "photos", source: path || "Photos Library", dest: PHOTOS_DEST, peek: null, typing: null });
+  renderPanel(); setHeader();
+  try { pick.peek = await api("/api/peek_photos", { library: path }); pick.source = pick.peek.source; }
+  catch (e) { Object.assign(pick, { mode: "folder", source: null, dest: null }); renderPanel(); setHeader(); return; }
+  if (!pick.peek.photos && !pick.peek.videos) { toast("Nothing to sort in that library."); Object.assign(pick, { mode: "folder", source: null, dest: null }); }
+  else buildSphere(pick.peek.previews.map(u => () => el("img", { src: u, alt: "" })));
+  renderPanel(); setHeader();
+}
 async function choose(key, path) {
   if (!path) return toast("Pick a folder first.");
   pick[key] = path; pick.typing = null;
   if (key === "source") {
+    pick.mode = "folder";
     pick.peek = null; pick.dest = null; renderPanel(); setHeader();
     try { pick.peek = await api("/api/peek", { source: path }); pick.source = pick.peek.source; }
     catch (e) { pick.source = null; renderPanel(); return; }
@@ -482,7 +526,8 @@ async function startSorting() {
   }
   if (pick.labeler === "claude" && S.claude_cli === false) return toast("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.");
   try {
-    S = await api("/api/sort", { source: pick.source, dest: pick.dest, labeler: pick.labeler, limit: pick.sample ? 200 : 0 });
+    S = await api("/api/sort", { source: pick.source, dest: pick.mode === "photos" ? null : pick.dest, mode: pick.mode,
+      labeler: pick.labeler, limit: pick.sample ? 200 : 0 });
   } catch (e) { return; }
   runInfo = { files: pick.sample ? Math.min(200, files) : files, bytes: pick.peek ? pick.peek.bytes * (pick.sample ? Math.min(1, 200 / Math.max(1, files)) : 1) : 0 };
   beginRunning();
@@ -514,13 +559,13 @@ async function pollRun() {
     runInfo = { files: items.length, bytes: items.reduce((s, r) => s + r.bytes, 0) };
     buildCards(); sphereFromItems(); setHeader();
   }
-  if (libraryLoaded && !dupesMarked && ["label", "apply", "done"].includes(j.phase)) {
+  if (libraryLoaded && !dupesMarked && ["label", "apply", "plan", "done"].includes(j.phase)) {
     dupesMarked = true;
     const d = await getJSON("dupes.json");
     dupeIds = new Set((d || []).flatMap(g => g.dupes));
     items.forEach(it => it.dupe = dupeIds.has(it.id));
   }
-  if (libraryLoaded && ["label", "apply", "done"].includes(j.phase) && performance.now() - lastLabelsAt > 1200) {
+  if (libraryLoaded && ["label", "apply", "plan", "done"].includes(j.phase) && performance.now() - lastLabelsAt > 1200) {
     lastLabelsAt = performance.now();
     const live = await fetch("/api/labels", { cache: "no-store" }).then(r => r.json()).catch(() => ({}));
     for (const [id, key] of Object.entries(live)) {
@@ -545,7 +590,8 @@ function runCard() {
   const steps = (j.phases || []).map(p => {
     const idx = j.phases.indexOf(p), cur = j.phases.indexOf(j.phase);
     const state = j.phase === "done" || idx < cur ? "ok" : p === j.phase ? (failed ? "bad" : "now") : "";
-    return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}), { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders" }[p]);
+    return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}),
+      { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders", plan: "Albums plan", albums: "Albums" }[p]);
   });
   const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
   return el("div", { class: "run" },
@@ -562,6 +608,70 @@ function paintTimer() {
   const elapsed = S.job.running ? now - S.job.started : S.job.now - S.job.started;
   const left = S.job.running ? remaining() - (now - S.job.now) : 0;
   t.textContent = `${mmss(Math.max(0, elapsed))} · ${S.job.running ? (left > 5 ? roughly(left) + " left" : "almost done") : "done"}`;
+}
+
+/* ---------- Photos mode: review the plan, then create the albums ---------- */
+let albumsMonitor;
+function albumsCard() {
+  const plan = S.plan, j = S.job || {};
+  if (!plan) return el("div", { class: "run" }, el("p", { class: "meta" }, "No album plan yet. Press New sort to start."));
+  const albums = plan.albums.filter(a => a.count);
+  const total = albums.reduce((n, a) => n + a.count, 0), d = plan.decided_by, sk = plan.skipped;
+  const where = `Photos › ${plan.folder}`;
+  if (S.albums) return el("div", { class: "run albums" },
+    el("div", { class: "run-h" }, el("b", {}, icon("check"), ` ${fmt(albums.length)} albums are in ${where}`)),
+    el("p", { class: "meta" }, "iCloud Photos syncs them to your other devices. To undo, delete that folder in Photos: the albums go, your photos stay."),
+    el("button", { class: "mx-btn small solid", onclick: () => api("/api/open", {}).catch(() => {}) }, icon("images"), "Open Photos"));
+  if (j.step === "albums" && j.running) {
+    const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
+    return el("div", { class: "run albums" },
+      el("div", { class: "run-h" }, el("b", {}, NAMES.albums), el("span", { class: "num" }, j.total ? `${fmt(j.done)} of ${fmt(j.total)}` : "starting…")),
+      el("div", { class: "pbar" }, el("i", { style: `width:${pct}%` })),
+      el("p", { class: "meta" }, "Photos may come to the front while this runs. You can keep using your Mac."));
+  }
+  const failed = j.step === "albums" && !j.running && j.code;
+  const reason = failed ? (j.log || []).filter(l => l.startsWith("Stopped")).pop() : null;  // apply_albums.py says why
+  return el("div", { class: "run albums" },
+    el("div", { class: "run-h" }, el("b", {}, failed ? "Adding to albums stopped" : `Ready: ${fmt(total)} items into ${fmt(albums.length)} albums`)),
+    failed && reason ? el("p", { class: "meta stop" }, reason) : null,
+    failed && !reason ? el("pre", { class: "log" }, (j.log || []).slice(-6).join("\n")) : null,
+    el("ul", { class: "album-list" }, albums.map(a => el("li", {}, el("span", {}, (catBy[a.key] || {}).emoji || "📁", " ", a.name), el("b", {}, fmt(a.count))))),
+    el("p", { class: "meta" }, `Sorted by Photos ${fmt(d.photos)} · by Claude ${fmt(d.claude)}` + (d.by_hand ? ` · by you ${fmt(d.by_hand)}` : "")
+      + (d.catch_all ? ` · unlabelled ${fmt(d.catch_all)}` : "")),
+    sk.hidden + sk.shared + sk.no_preview ? el("p", { class: "meta" },
+      `Left out: ${fmt(sk.hidden)} hidden, ${fmt(sk.shared)} shared, ${fmt(sk.no_preview)} without a preview on this Mac.`) : null,
+    el("p", { class: "meta" }, "Click a folder card to check it, and move anything that's wrong, before you create the albums."),
+    el("button", { class: "mx-btn solid", onclick: confirmAlbums }, icon("images"), failed ? "Try again" : "Create albums in Photos"));
+}
+function confirmAlbums() {
+  const plan = S.plan;
+  const go = async () => {
+    closeAll();
+    try { S = await api("/api/albums", {}); } catch (e) { return; }
+    watchAlbums();
+  };
+  overlay(el("div", { class: "fb-scrim", onclick: e => e.target === e.currentTarget && closeAll() },
+    el("div", { class: "fb-dialog pc", role: "dialog", "aria-label": "Create albums in Photos" },
+      el("div", { class: "fb-head" }, el("h2", {}, "Create albums in Photos?"), el("button", { class: "mx-icon", onclick: closeAll, "aria-label": "Close" }, icon("x"))),
+      el("div", { class: "pc-list" }, el("div", { class: "pc-choice" },
+        el("div", {},
+          el("b", {}, `Adds items to albums in a "${plan.folder}" folder`),
+          el("p", {}, `In ${plan.library.split("/").pop()}. Nothing is removed, moved, edited or deleted, and your photos stay exactly as they are. `
+            + "Albums sync with iCloud Photos. To undo, delete the folder in Photos."),
+          el("p", {}, "Before adding anything it checks that Photos has this library open. macOS may ask once to let the sorter control Photos.")),
+        el("button", { class: "mx-btn solid", onclick: go }, "Create albums"))))));
+}
+function watchAlbums() {
+  clearInterval(albumsMonitor);
+  albumsMonitor = setInterval(async () => {
+    try { S = await fetch("/api/state", { cache: "no-store" }).then(r => r.json()); } catch (e) { return; }
+    renderPanel(); setHeader();
+    if (!S.job.running) {
+      clearInterval(albumsMonitor);
+      toast(S.job.code === 0 ? "Albums created in Photos." : "Adding to albums stopped. See the details in the panel.");
+    }
+  }, 900);
+  renderPanel();
 }
 
 /* ---------- dialogs: edit folders, browse a folder, view a photo, paid confirm ---------- */
@@ -652,13 +762,17 @@ let lbKeys = () => {};
 function lightbox(list, i) {
   const it = list[i];
   const full = DEMO ? it.src : `/api/file/${it.id}`;
-  const media = it.kind === "video" && !DEMO ? el("video", { src: full, controls: true, autoplay: true, playsinline: true, poster: it.src }) : el("img", { src: full, alt: it.name });
-  const move = el("select", { class: "mx-select", "aria-label": "Move to folder", onchange: async e => {
+  const lib = photosMode();  // Photos mode shows Photos' own preview; videos play in Photos
+  const media = it.kind === "video" && !DEMO && !lib ? el("video", { src: full, controls: true, autoplay: true, playsinline: true, poster: it.src }) : el("img", { src: full, alt: it.name });
+  const locked = lib && S.albums;  // once albums exist, fixing a photo means changing it in Photos
+  const move = el("select", { class: "mx-select", "aria-label": "Move to folder", disabled: locked, title: locked ? "Already in its album. Change it in Photos." : null, onchange: async e => {
     const key = e.target.value;
     try { await api("/api/move", { id: it.id, key }); } catch (err) { return; }
     it.cat = key; it.dupe = false; dupeIds.delete(it.id);
-    toast(`Moved to ${catBy[key].label}. It moves on disk the next time you sort.`);
-    fillStatic(); showDone(false);
+    toast(lib ? `Moved to ${catBy[key].label}. It goes into that album when you create the albums.`
+      : `Moved to ${catBy[key].label}. It moves on disk the next time you sort.`);
+    if (lib) S = await api("/api/state");
+    fillStatic(); showDone(false); renderPanel();
   } }, cats.filter(c => c.kind === it.kind).map(c => el("option", { value: c.key, selected: c.key === it.cat }, `${c.emoji || ""} ${c.label}`)));
   const box = el("div", { class: "lightbox", role: "dialog", "aria-label": it.name },
     el("div", { class: "media" }, media),
@@ -666,7 +780,7 @@ function lightbox(list, i) {
       el("b", {}, it.name), el("small", {}, `${size(it.bytes)}${it.taken ? " · " + new Date(it.taken * 1000).toLocaleDateString() : ""} · ${i + 1} of ${fmt(list.length)}`),
       el("span", { class: "spacer" }),
       el("small", {}, "Move to"), move,
-      DEMO ? null : el("button", { class: "mx-btn small", onclick: () => api("/api/open", { id: it.id }) }, icon("reveal"), "Show original")),
+      DEMO || lib ? null : el("button", { class: "mx-btn small", onclick: () => api("/api/open", { id: it.id }) }, icon("reveal"), "Show original")),
     el("button", { class: "nav prev", "aria-label": "Previous", onclick: () => i > 0 && lightbox(list, i - 1) }, icon("left")),
     el("button", { class: "nav next", "aria-label": "Next", onclick: () => i < list.length - 1 && lightbox(list, i + 1) }, icon("right")),
     el("button", { class: "mx-icon close", "aria-label": "Close", onclick: () => { box.remove(); document.removeEventListener("keydown", lbKeys); } }, icon("x")));
@@ -687,7 +801,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.fl
 /* ---------- start ---------- */
 function newSort() {
   mode = "setup";
-  pick.source = pick.dest = pick.peek = null; pick.typing = null;
+  pick.source = pick.dest = pick.peek = null; pick.typing = null; pick.mode = "folder";
   resetStageForSetup(); setHeader(); renderPanel();
   setPill(null, "Choose your photos");
 }
@@ -706,10 +820,11 @@ async function init() {
     pick.source = S.source;
     runInfo = { files: S.files, bytes: S.bytes };
     beginRunning();
-  } else if (DEMO || (S.steps && S.steps.apply)) {
+  } else if (DEMO || (S.steps && S.steps.apply) || (S.job && S.job.running && S.job.step === "albums")) {
     if (!DEMO) await loadLibrary(true);
     mode = "done"; sphereFromItems(); fillStatic(); showDone(false);
     pick.source = S.source;
+    if (S.job && S.job.running && S.job.step === "albums") watchAlbums();
   } else {
     mode = "setup"; setPill(null, "Choose your photos");
   }
