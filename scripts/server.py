@@ -10,7 +10,7 @@ import glob, hashlib, importlib.util, io, json, mimetypes, os, random, re, shuti
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CATEGORIES, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, load, save
+from common import CATEGORIES, CATEGORIES_PHOTOS, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, categories_file, library_mode, load, save
 
 PORT = int(os.environ.get("PORT", 8765))
 DASH = os.path.join(ROOT, "dashboard")
@@ -20,7 +20,7 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 PLAN = os.path.join(WORK, "album-plan.json")  # Photos mode: what apply_albums.py will add
 PY = sys.executable
 job = {"step": None, "running": False, "log": [], "code": None, "phase": None, "phases": [], "done": 0, "total": 0,
-       "started": None, "phase_started": None, "timings": {}}
+       "started": None, "phase_started": None, "timings": {}, "mode": None}
 
 
 def has_jev_key():
@@ -50,11 +50,12 @@ def state():
     claude_files = glob.glob(os.path.join(LABELS, "*.json"))
     photos_mode = src.get("mode") == "photos"
     return {
-        "mode": "photos" if photos_mode else "folder",
+        # while a sort runs, the mode it was started in (source.json changes only once its scan ends)
+        "mode": job["mode"] if job["running"] and job["step"] == "sort" else "photos" if photos_mode else "folder",
         "photos_available": photos_available(),
         "plan": plan_summary() if photos_mode else None,
         "albums": src.get("albums"),  # Photos mode: set once albums were created
-        "categories": load(CATEGORIES, []),
+        "category_lists": {"folder": load(CATEGORIES, []), "photos": load(CATEGORIES_PHOTOS, [])},  # one per mode
         "source": src.get("source"), "limit": src.get("limit"), "sorted": src.get("sorted"),
         "files": len(inv), "bytes": sum(r["bytes"] for r in inv),
         "steps": {
@@ -94,8 +95,8 @@ def clear_library():
         shutil.rmtree(d, ignore_errors=True)
 
 
-def categories_fingerprint():
-    return hashlib.sha1(open(CATEGORIES, "rb").read()).hexdigest()[:12]
+def categories_fingerprint(mode):
+    return hashlib.sha1(open(categories_file(mode), "rb").read()).hexdigest()[:12]
 
 
 def stream(cmd):
@@ -111,12 +112,12 @@ def stream(cmd):
     return p.wait()
 
 
-def start_job(step, phases, body):
+def start_job(step, phases, body, mode=None):
     if job["running"]:
         raise RuntimeError("Something is already running. Wait for it to finish.")
     now = time.time()
     job.update(step=step, running=True, log=[f"$ {step}"], code=None, phase=None, phases=phases, done=0, total=0,
-               started=now, phase_started=now, timings={})
+               started=now, phase_started=now, timings={}, mode=mode)
     threading.Thread(target=body, daemon=True).start()
 
 
@@ -133,6 +134,7 @@ def sort_all(args):
     limit = int(args.get("limit") or 0)
     labeler = args.get("labeler") or "claude"
     photos = args.get("mode") == "photos"
+    mode = "photos" if photos else "folder"
     if photos and not photos_available():
         raise ValueError("Sorting into Photos albums needs ./setup.sh --photos first.")
     if photos and not (source.endswith(".photoslibrary") and os.path.isdir(os.path.expanduser(source))):
@@ -160,13 +162,13 @@ def sort_all(args):
         if not photos and run_phase("dupes", [os.path.join(SCRIPTS, "dupes.py")]):
             return fail(1)
         marker = os.path.join(LABELS, ".categories")
-        if load(marker) != categories_fingerprint():  # folders changed since the last labels
+        if load(marker) != categories_fingerprint(mode):  # folders changed since the last labels
             shutil.rmtree(LABELS, ignore_errors=True)
             shutil.rmtree(os.path.join(WORK, "sheets"), ignore_errors=True)  # Photos' rules may sort different files now
             if os.path.exists(JEV_OUT):
                 os.remove(JEV_OUT)
         os.makedirs(LABELS, exist_ok=True)
-        save(marker, categories_fingerprint())
+        save(marker, categories_fingerprint(mode))
         script = "label_jev.py" if labeler == "jev" else "label_claude.py"
         if run_phase("label", [os.path.join(SCRIPTS, script)]):
             total = len(load(os.path.join(DATA, "inventory.json"), []))
@@ -179,7 +181,7 @@ def sort_all(args):
         elif run_phase("apply", [os.path.join(SCRIPTS, "apply.py"), dest]):
             return fail(1)
         job.update(running=False, code=0, phase="done")
-    start_job("sort", phases, body)
+    start_job("sort", phases, body, mode)
 
 
 def create_albums():
@@ -403,8 +405,10 @@ class H(SimpleHTTPRequestHandler):
                     raise ValueError("Every folder needs a name.")
                 if not any(c["kind"] == "photo" for c in cats) or not any(c["kind"] == "video" for c in cats):
                     raise ValueError("Keep at least one photo folder and one video folder.")
-                save(CATEGORIES, cats)
-                save(os.path.join(DATA, "categories.json"), cats)
+                mode = body.get("mode") or "folder"
+                save(categories_file(mode), cats)
+                if mode == library_mode():
+                    save(os.path.join(DATA, "categories.json"), cats)
             elif p == "/api/move":
                 src = load(os.path.join(DATA, "source.json"), {})
                 if src.get("mode") == "photos" and src.get("albums"):

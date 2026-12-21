@@ -64,7 +64,7 @@ The open dashboard refreshes itself when these run.
 
 Test on a copy of a sample library first, never the person's real one: open it in Photos by holding Option while opening Photos. Afterwards, switch Photos back to their own library the same way. The spec is `docs/specs/photos-albums.md`. Tests: `.venv/bin/pip install -r requirements-dev.txt`, then `.venv/bin/python -m pytest tests` (set `PHOTOS_TEST_LIBRARY` to a sample `.photoslibrary` to include the library tests).
 
-**Choosing folders.** Folders live in `categories.json` (`key`, `kind` photo or video, `label`, `emoji`, `rule`). The `rule` is what the model reads. Offer: 1) the standard folders, 2) folders you suggest after looking at `work/sample/` (a creator gets "Content analytics" and "Talking heads", a parent gets "Kids" and "School"), or 3) their own list. Keep at least one photo and one video folder, and make the last folder of each kind a catch-all.
+**Choosing folders.** Folders live in `categories.json` (`key`, `kind` photo or video, `label`, `emoji`, `rule`); Photos albums mode uses `categories-photos.json`, the same format, with no People folder. The `rule` is what the model reads. Offer: 1) the standard folders, 2) folders you suggest after looking at `work/sample/` (a creator gets "Content analytics" and "Talking heads", a parent gets "Kids" and "School"), or 3) their own list. Keep at least one photo and one video folder, and make the last folder of each kind a catch-all.
 
 **Labelling yourself instead of `label_claude.py`.** Run `sheets.py`; each sheet in `work/sheets/` shows 30 previews tagged with ids. `VIDEO` tags need a video folder. Write `work/labels/<name>.json` as `{"id": "key"}` for every id. Use subagents for big libraries.
 

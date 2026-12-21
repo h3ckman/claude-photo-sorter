@@ -84,6 +84,12 @@ function setCats(c) {
   catBy._dupes = { key: "_dupes", label: "Duplicates", emoji: "🗂️", kind: "review" };
   $("k-ftotal").textContent = cats.length;
 }
+let catsMode = null;
+function syncCats() {  // each mode has its own folder list: Photos mode has no People folder
+  const m = photosMode() ? "photos" : "folder";
+  if (DEMO || !S.category_lists || catsMode === m) return;
+  catsMode = m; setCats(S.category_lists[m]); buildCards();
+}
 async function loadLibrary(withLabels) {
   const [inv, lab, dupes, src] = await Promise.all(["inventory.json", "labels.json", "dupes.json", "source.json"].map(getJSON));
   dupeIds = new Set((dupes || []).flatMap(g => g.dupes));
@@ -336,6 +342,7 @@ function remaining() {
 
 /* ---------- the center panel: setup, running, done ---------- */
 function renderPanel() {
+  syncCats();
   const panel = $("panel");
   panel.className = "panel is-" + mode;
   if (mode === "setup") return panel.replaceChildren(setupCard());
@@ -456,9 +463,9 @@ function advancedBox(files) {
 }
 
 async function saveCats(next) {
-  try { S = await api("/api/categories", { categories: next.map(({ key, kind, label, emoji, rule }) => ({ key, kind, label, emoji, rule })) }); }
+  try { S = await api("/api/categories", { mode: photosMode() ? "photos" : "folder", categories: next.map(({ key, kind, label, emoji, rule }) => ({ key, kind, label, emoji, rule })) }); }
   catch (e) { return; }
-  setCats(S.categories); buildCards(); renderPanel();
+  catsMode = null; renderPanel();
 }
 
 async function pickFolder(key) {
@@ -815,9 +822,8 @@ async function init() {
     S = { source: "~/Pictures/Camera roll (demo)", platform: "demo" };
   } else {
     try { S = await api("/api/state"); } catch (e) { S = {}; }
-    setCats(S.categories);
   }
-  buildCards();
+  if (DEMO) buildCards(); else syncCats();
   if (!DEMO && S.job && S.job.running && S.job.step === "sort") {
     pick.source = S.source;
     runInfo = { files: S.files, bytes: S.bytes };

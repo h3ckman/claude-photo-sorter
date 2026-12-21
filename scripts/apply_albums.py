@@ -135,7 +135,7 @@ def main():
     recs = load(os.path.join(DATA, "inventory.json"), [])
     if not src or not recs or any(r.get("origin") != "photos" for r in recs):
         sys.exit("Scan a Photos library first: python scripts/scan_photos.py")
-    cats = {c["key"]: c for c in categories()}
+    cats = {c["key"]: c for c in categories("photos")}
     claude = {}
     for f in sorted(glob.glob(os.path.join(LABELS, "*.json"))):
         claude.update({str(k): v for k, v in load(f).items()})

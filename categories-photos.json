@@ -1,0 +1,17 @@
+[
+ {"key": "selfies",     "kind": "photo", "label": "Selfies",                "emoji": "🤳", "rule": "front-camera and mirror selfies of one person"},
+ {"key": "pets",        "kind": "photo", "label": "Pets & animals",         "emoji": "🐶", "rule": "dogs, cats, any animal is the main subject"},
+ {"key": "celebrations","kind": "photo", "label": "Celebrations & holidays","emoji": "🎉", "rule": "birthdays, weddings, parties, graduations, showers, and holidays like Christmas, Easter, Thanksgiving, Halloween and the Fourth of July: decorations, cakes, gifts, costumes, fireworks, the gathering itself"},
+ {"key": "sports",      "kind": "photo", "label": "Sports & games",         "emoji": "⚾", "rule": "games and matches watched or played: stadiums, fields, courts, kids' teams, practices, races, sports gear in use"},
+ {"key": "food",        "kind": "photo", "label": "Food & drinks",          "emoji": "🍜", "rule": "meals, snacks, drinks, restaurants, the food is the subject"},
+ {"key": "travel",      "kind": "photo", "label": "Travel & nature",        "emoji": "🏔️", "rule": "beaches, mountains, landscapes, parks, monuments, theme parks, trips, sky and sunsets, people outdoors on an outing"},
+ {"key": "city",        "kind": "photo", "label": "City & nights out",      "emoji": "🌃", "rule": "streets, buildings, malls, cars, concerts, shows, museums, night city"},
+ {"key": "docs",        "kind": "photo", "label": "Documents & receipts",   "emoji": "🧾", "rule": "photos of paper (IDs, bills, notes, whiteboards) and screenshots of payments, bookings, tickets, orders"},
+ {"key": "memes",       "kind": "photo", "label": "Memes & saved posts",    "emoji": "💡", "rule": "screenshots of other people's posts, reels, tweets, articles, memes, ideas saved for later"},
+ {"key": "screenshots", "kind": "photo", "label": "Other screenshots",      "emoji": "📱", "rule": "any other screenshot: chats, apps, settings, maps, emails"},
+ {"key": "home",        "kind": "photo", "label": "Home & everyday",        "emoji": "🏠", "rule": "everyday life: family and friends at home or around town, rooms, objects, shopping, and anything that fits no other folder"},
+ {"key": "vtalk",       "kind": "video", "label": "Talking & selfie videos","emoji": "🎙️", "rule": "a person talking to the camera, vlogs, selfie videos"},
+ {"key": "vtravel",     "kind": "video", "label": "Travel clips",           "emoji": "🚗", "rule": "trips, landscapes, roads, outdoor scenery"},
+ {"key": "vscreen",     "kind": "video", "label": "Screen recordings",      "emoji": "🖥️", "rule": "recordings of a phone or computer screen"},
+ {"key": "vclips",      "kind": "video", "label": "Everyday clips",         "emoji": "🎬", "rule": "every other video: friends, family, pets, food, events"}
+]

@@ -65,3 +65,32 @@ def test_photos_own_views_are_never_albums():
     assert {k for k, c in by_key.items() if photos_view(c)} == {"selfies", "people", "pets", "screenshots", "vscreen"}
     assert photos_view({"key": "selfies", "kind": "video"}) is None  # same key, other kind: ours
     assert photos_view({"key": "kids", "kind": "photo"}) is None     # folders you add are always albums
+
+
+PHOTOS_LIST = json.load(open(os.path.join(ROOT, "categories-photos.json")))
+
+
+def test_photos_mode_list_leaves_people_to_photos():
+    keys = [c["key"] for c in PHOTOS_LIST]
+    assert "people" not in keys                       # who's in a photo is Photos' People view
+    assert {"celebrations", "sports"} <= set(keys)    # what's happening gets an album
+    assert len(active_rules(PHOTOS_LIST)) == len(active_rules(STANDARD))  # every free rule still applies
+
+
+def test_photos_mode_catch_alls_are_albums():
+    """The last folder of each kind catches unlabelled items, so it must be an album, not a Photos view."""
+    for kind in ("photo", "video"):
+        last = [c for c in PHOTOS_LIST if c["kind"] == kind][-1]
+        assert photos_view(last) is None, last["key"]
+
+
+def test_each_mode_has_its_own_folder_list(tmp_path, monkeypatch):
+    import common
+    assert common.categories_file("folder") == common.CATEGORIES
+    assert common.categories_file("photos") == common.CATEGORIES_PHOTOS
+    with pytest.raises(ValueError, match="Unknown mode"):
+        common.categories_file("albums")
+    monkeypatch.setattr(common, "DATA", str(tmp_path))
+    assert common.library_mode() == "folder"          # nothing scanned yet
+    (tmp_path / "source.json").write_text(json.dumps({"source": "x.photoslibrary", "mode": "photos"}))
+    assert [c["key"] for c in common.categories()] == [c["key"] for c in PHOTOS_LIST]

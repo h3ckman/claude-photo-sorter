@@ -12,7 +12,8 @@ THUMBS = os.path.join(DATA, "thumbs")
 WORK = os.path.join(ROOT, "work")
 LABELS = os.path.join(WORK, "labels")      # Claude writes one JSON per batch here
 JEV_OUT = os.path.join(WORK, "jev.json")   # Jev labels (optional)
-CATEGORIES = os.path.join(ROOT, "categories.json")
+CATEGORIES = os.path.join(ROOT, "categories.json")                   # folder mode
+CATEGORIES_PHOTOS = os.path.join(ROOT, "categories-photos.json")     # Photos albums mode: no People folder
 
 IMG = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 VID = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm"}
@@ -79,10 +80,27 @@ def resolve_labels(recs, cats, claude, jev, overrides):
     return labels, missing, fixed
 
 
-def categories():
-    cats = load(CATEGORIES)
+def library_mode():
+    """"photos" when the current library is a Photos library (scan_photos.py ran), else "folder"."""
+    return load(os.path.join(DATA, "source.json"), {}).get("mode") or "folder"
+
+
+def categories_file(mode=None):
+    """Each mode has its own folder list. Photos mode leaves people to Photos' People view, so its list
+    files photos of people by what's happening instead."""
+    mode = mode or library_mode()
+    if mode not in ("folder", "photos"):
+        raise ValueError(f'Unknown mode {mode!r}: expected "folder" or "photos"')
+    return CATEGORIES_PHOTOS if mode == "photos" else CATEGORIES
+
+
+def categories(mode=None):
+    path = categories_file(mode)
+    cats = load(path)
+    if cats is None:
+        raise FileNotFoundError(f"Missing folder list: {path}")
     keys = [c["key"] for c in cats]
-    assert len(keys) == len(set(keys)), "categories.json has duplicate keys"
+    assert len(keys) == len(set(keys)), f"{os.path.basename(path)} has duplicate keys"
     for kind in ("photo", "video"):
-        assert any(c["kind"] == kind for c in cats), f"categories.json needs at least one {kind} folder"
+        assert any(c["kind"] == kind for c in cats), f"{os.path.basename(path)} needs at least one {kind} folder"
     return cats

@@ -61,8 +61,9 @@ Run again with --apply to add them to albums in Photos.
 
 Photos already has views that fill themselves: People & Pets, Selfies, Screenshots, Screen Recordings, Trips, Memories, Places and more. The sorter never rebuilds them as albums. Photos' own data (people, pets, trips, holidays, events, activities, moments, captions, labels) is input only: it sorts the obvious items for free and gives Claude hints for the rest.
 
-- Albums are made only for our categories that Photos has no view for: Food & drinks, Travel & nature, City & nights out, Home & everyday, Documents & receipts, Memes & saved posts, and the video categories except Screen recordings. Any category you add is always an album.
-- Items whose category matches a Photos view (`photos_rules.PHOTOS_VIEWS`: Selfies, People & family, Pets & animals, Other screenshots, Screen recordings) get no album. The plan counts them in `left_to_photos`.
+- Photos mode has its own folder list, `categories-photos.json` (folder mode keeps `categories.json`). It has no People & family folder: who is in a photo is Photos' People view, so Claude files photos of people by what's happening. Instead it adds Celebrations & holidays and Sports & games, which Photos has no lasting album for. Its last photo folder, Home & everyday, is the catch-all, so an item Claude couldn't label still lands in an album.
+- Albums are made only for our categories that Photos has no view for: Celebrations & holidays, Sports & games, Food & drinks, Travel & nature, City & nights out, Documents & receipts, Memes & saved posts, Home & everyday, and the video categories except Screen recordings. Any category you add is always an album.
+- Items whose category matches a Photos view (`photos_rules.PHOTOS_VIEWS`: Selfies, Pets & animals, Other screenshots, Screen recordings, and People & family if you add it back) get no album. The plan counts them in `left_to_photos`.
 - Photos gives an album only a name (its scripting has no date field). None of these albums is tied to a time, so none is dated. If a time-bound album is ever added, its name starts with the date (`2024-07 …`), so sorting by name sorts by date.
 
 ## Non-goals

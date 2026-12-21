@@ -45,7 +45,7 @@ It shows how long it usually takes, then sorts on its own while you watch every 
 Don't want to export? The sorter can read your Photos library in place and put everything into **albums**, which iCloud Photos syncs to your iPhone and other devices.
 
 - **Your photos aren't changed, moved, exported or downloaded.** The sorter reads a temporary copy of the library's database and the small previews Photos keeps on your Mac.
-- **No copies of what Photos already does.** People & Pets, Selfies, Screenshots, Screen Recordings, Trips and Memories stay Photos' own job. The sorter only makes albums Photos doesn't have, like Food & drinks or Memes & saved posts.
+- **No copies of what Photos already does.** People & Pets, Selfies, Screenshots, Screen Recordings, Trips and Memories stay Photos' own job. The sorter only makes albums Photos doesn't have, like Celebrations & holidays, Sports & games or Food & drinks. Photos mode uses its own folder list, `categories-photos.json`, which has no People folder: photos of people are filed by what's happening.
 - **Photos' knowledge helps, for free.** Photos' own analysis sorts the obvious items without Claude. For the rest, Claude gets Photos' captions, labels, trips, holidays and places as hints.
 - **You check the albums before anything happens.** Nothing in Photos changes until you press **Create albums in Photos**. It then only adds photos to albums inside one new **Photo Sorter** folder.
 - **To undo,** delete that folder in Photos. The albums go, your photos stay.
