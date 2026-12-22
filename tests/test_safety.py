@@ -89,3 +89,11 @@ def test_rename_checks_the_current_name_first():
     assert src.count('"albumSetName"') == 1
     body = src[src.index("def rename_album"):]
     assert body.index("current != old") < body.index('"albumSetName"')
+
+
+def test_the_tree_script_only_reads():
+    """photos_tree.py asks Photos where things are; its AppleScript has no verb that changes anything."""
+    from photos_tree import TREE
+    words = TREE.lower()
+    for verb in ("make ", "delete", "remove", "move", "import", "add ", "duplicate", "set name", "set the name", "quit", "open "):
+        assert verb not in words, verb

@@ -166,7 +166,8 @@ class PhotoScriptGateway:
     def create_album(self, folder: str | None, name: str) -> str:
         parent = self._folder(folder) if folder else None
         if folder and parent is None:
-            raise RuntimeError(f'The folder "{folder}" is missing in Photos.')
+            raise RuntimeError(f'The folder "{folder}" is missing in Photos (was it deleted or moved in Photos while this ran?). '
+                               "Leave the Photos sidebar alone during a run; running again makes it anew.")
         if parent is None:
             return _to_uuid(self._library.create_album(name).id)
         return _to_uuid(str(self._own.call("makeAlbumInFolder", name, *self._ids(folder))))
