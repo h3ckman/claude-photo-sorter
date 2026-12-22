@@ -10,10 +10,21 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 4. One question at a time, with numbered options they can answer with a number.
 5. **Photos library: albums only.**
    - **Reading:** read a `.photoslibrary` only through `scan_photos.py` or `photos_report.py` (osxphotos, from a temporary snapshot).
-   - **Looking at Photos right now:** to see where folders and albums sit in the Photos app this minute (after a run, or when something looks off), use `scripts/photos_tree.py` (`--albums` lists names too) or a read-only AppleScript `get`, for example `osascript -e 'tell application "Photos" to get name of every folder'` or `osascript -e 'tell application "Photos" to get name of every folder of folder "Best of"'`. Only `get` and `count`: never `make`, `set`, `add`, `move`, `delete` or `import` this way. If your sandbox can't send Apple Events (Claude Code's can't), give the person the command to run in their terminal and read the result.
+   - **Looking at Photos right now:** to see where folders and albums sit in the Photos app this minute (after a run, or when something looks off), use `scripts/photos_tree.py` (`--albums` lists names too) or a read-only AppleScript `get`, for example `osascript -e 'tell application "Photos" to get name of every folder'` or `osascript -e 'tell application "Photos" to get name of every folder of folder "Best of"'`. Only `get` and `count`: never `make`, `set`, `add`, `move`, `delete` or `import` this way. Run it yourself when your setup allows it (`docs/agent-permissions.md`); otherwise give the person the command to run in their terminal and read the result.
    - **Changing:** change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It does only four things: create top-level folders, folders one level inside them, and albums; add items to albums; and rename the person's own albums that the plan lists, after checking each one still has its old name. Every change is journaled.
    - **Never:** remove, delete, move, import or edit anything in Photos, touch shared albums, or download originals from iCloud.
    - **Photos' own views:** never rebuild what Photos already shows by itself (People & Pets, Selfies, Screenshots, Screen Recordings, Documents, Memories). Photos' own data only informs our albums. Dated trip albums are the one deliberate exception, made from Photos' trip data.
+
+## What you may run yourself
+
+`docs/agent-permissions.md` sorts every command into three groups and shows how to set your tool up for them:
+
+- **Read-only, no cost** (`photos_tree.py`, `photos_report.py`, the plan dry run `apply_albums.py` with no flags): run them yourself when your tool lets them run outside its sandbox (they need Full Disk Access and permission to control Photos). Otherwise hand the person the exact command and read what it printed.
+- **Changes Photos** (`apply_albums.py --apply` and `--undo-renames`): only after the person has seen the plan and said yes.
+- **Costs money** (`label_claude.py`, `label_extras.py`, `discover.py`, `propose_albums.py`, `label_jev.py`): the person runs them in their own terminal, because they read the key in `.env`, which you must not read. Show the estimate and wait for a yes first.
+- **`scan_photos.py`: ask first.** A rescan after new photos arrive renumbers items and clears the paid labels and extras.
+
+Run commands from the repo folder exactly as written (no `cd ... &&` in front), so your tool's approval rules match them.
 
 ## When someone gives you this repo's link (the usual case)
 
@@ -63,7 +74,7 @@ The open dashboard refreshes itself when these run.
 |---|---|
 | Look first (read-only) | `.venv/bin/python scripts/photos_report.py [--library PATH]` |
 | Where things are in Photos now (read-only) | `.venv/bin/python scripts/photos_tree.py [--albums]` (asks the Photos app; Photos must be open) |
-| Scan | `.venv/bin/python scripts/scan_photos.py [--library PATH] [--limit 200]` |
+| Scan | `.venv/bin/python scripts/scan_photos.py [--library PATH] [--limit 200]` (ask first: a rescan after new photos clears the paid labels; with no `--library` it asks which library when there are several) |
 | Labels | `.venv/bin/python scripts/label_claude.py` (Photos' own analysis sorts selfies, screen recordings, documents and pets first; the rest goes to Claude with Photos' captions, labels, trips, holidays and places as hints) |
 | Extra albums (hobbies, games) | `.venv/bin/python scripts/label_extras.py --calibrate` (cents; show them the table and let them pick), then `.venv/bin/python scripts/label_extras.py --size small --sheets 5` with their pick (ask first: it costs money). Main albums don't change; an item can also go in extras. `work/game-titles.json` merges game title spellings |
 | Find new kinds of albums | `.venv/bin/python scripts/discover.py hobbies` or `--ask "..."` (one cheap call on a sample; topics in `discover-topics.json`) |
