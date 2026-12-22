@@ -5,11 +5,12 @@ Full Disk Access) and talking to the Photos app (Apple Events). This page says w
 may run by itself, which always wait for the person, and how to set that up in Claude Code or any other
 tool. AGENTS.md points here.
 
-## The three groups
+## The groups
 
 | Group | Commands | Who runs it |
 |---|---|---|
-| **Read-only, no cost** | `.venv/bin/python scripts/photos_tree.py [--albums]` (where folders and albums sit in Photos now), `.venv/bin/python scripts/photos_report.py [--library PATH]` (a look at the library), `.venv/bin/python scripts/apply_albums.py` with no flags (the plan: a dry run) | The agent, when the setup below allows it. Otherwise give the person the exact command and read the result |
+| **Read-only, no cost** | `.venv/bin/python scripts/photos_tree.py [--albums]` (where folders and albums sit in Photos now; needs only permission to control Photos), `.venv/bin/python scripts/apply_albums.py` with no flags (the plan: a dry run; reads only files in the repo) | The agent, when the setup below allows it. Otherwise give the person the exact command and read the result |
+| **Read-only, needs Full Disk Access** | `.venv/bin/python scripts/photos_report.py [--library PATH]` (a look at the library), and `scan_photos.py` (see below) | Whoever's app has Full Disk Access. When only Terminal.app has it, the person runs these in Terminal.app and the agent reads the results (`work/photos-report.json`, `dashboard/data/`) |
 | **Needs a yes: changes Photos** | `apply_albums.py --apply`, `apply_albums.py --undo-renames` | Only after the person has seen the plan and said yes (AGENTS.md rule 5). Set up as "always ask" |
 | **Needs a yes: costs money** | `label_claude.py`, `label_extras.py` (also `--calibrate`), `discover.py` (without `--dry-run`), `propose_albums.py`, `label_jev.py` | The person, in their own terminal: these read the provider key in `.env`, which agents must not read. Show the estimate first and wait for a yes |
 
@@ -32,14 +33,12 @@ Put this in the project's `.claude/settings.local.json` (git-ignored, applies to
   "sandbox": {
     "excludedCommands": [
       ".venv/bin/python scripts/photos_tree.py *",
-      ".venv/bin/python scripts/photos_report.py *",
       ".venv/bin/python scripts/apply_albums.py"
     ]
   },
   "permissions": {
     "allow": [
       "Bash(.venv/bin/python scripts/photos_tree.py *)",
-      "Bash(.venv/bin/python scripts/photos_report.py *)",
       "Bash(.venv/bin/python scripts/apply_albums.py)"
     ],
     "ask": [
@@ -50,10 +49,12 @@ Put this in the project's `.claude/settings.local.json` (git-ignored, applies to
 }
 ```
 
+This is for a Mac where only Terminal.app has Full Disk Access. If the agent's app has it too, `photos_report.py` can join both lists (`.venv/bin/python scripts/photos_report.py *`).
+
 Run the commands exactly as written, from the repo folder: a command chained after `cd ... &&` doesn't match a pattern and stays sandboxed. The agent can't write this file itself (Claude Code protects its settings files); the person adds it.
 
-Checked on 2026-12-22 (Claude Code in the Claude desktop app, macOS 26): `photos_tree.py` ran outside the sandbox with no prompt and read Photos.
+Checked on 2026-12-22 (Claude Code in the Claude desktop app, macOS 26): `photos_tree.py` ran outside the sandbox with no prompt and read Photos. Commands typed into the desktop app's own terminal panel run as that app, so they too need the app to have Full Disk Access to read the library; with Terminal-only access, run the scan and the report in Terminal.app.
 
 ## Other tools
 
-Give the same three groups the same treatment in that tool's own approval settings: let the read-only commands run without a prompt and outside its sandbox, make the two `apply_albums.py` flags always ask, and keep `.env` unreadable. If the tool can't do that, hand the person each command and read what it printed.
+Give the same groups the same treatment in that tool's own approval settings: let the read-only commands run without a prompt and outside its sandbox, make the two `apply_albums.py` flags always ask, and keep `.env` unreadable. If the tool can't do that, hand the person each command and read what it printed.

@@ -17,9 +17,10 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 
 ## What you may run yourself
 
-`docs/agent-permissions.md` sorts every command into three groups and shows how to set your tool up for them:
+`docs/agent-permissions.md` sorts every command into groups and shows how to set your tool up for them:
 
-- **Read-only, no cost** (`photos_tree.py`, `photos_report.py`, the plan dry run `apply_albums.py` with no flags): run them yourself when your tool lets them run outside its sandbox (they need Full Disk Access and permission to control Photos). Otherwise hand the person the exact command and read what it printed.
+- **Read-only, no cost** (`photos_tree.py`, which needs permission to control Photos; the plan dry run `apply_albums.py` with no flags): run them yourself when your tool lets them run outside its sandbox. Otherwise hand the person the exact command and read what it printed.
+- **Reads the library** (`photos_report.py`, `scan_photos.py`): needs Full Disk Access. When only Terminal.app has it, the person runs these in Terminal.app (not in a coding app's terminal panel) and you read the results.
 - **Changes Photos** (`apply_albums.py --apply` and `--undo-renames`): only after the person has seen the plan and said yes.
 - **Costs money** (`label_claude.py`, `label_extras.py`, `discover.py`, `propose_albums.py`, `label_jev.py`): the person runs them in their own terminal, because they read the key in `.env`, which you must not read. Show the estimate and wait for a yes first.
 - **`scan_photos.py`: ask first.** A rescan after new photos arrive renumbers items and clears the paid labels and extras.
