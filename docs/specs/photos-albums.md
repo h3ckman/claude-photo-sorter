@@ -16,7 +16,7 @@ Sort a macOS Photos library without exporting it, so iCloud Photos picks the res
 | Apply | `scripts/apply_albums.py --apply` | Creates folders and albums, adds items, renames the albums you approved |
 | Undo renames | `scripts/apply_albums.py --undo-renames` | Renames adopted albums back, from the journal |
 
-With no `--library`, the System Photo Library is used. It's the only library that syncs with iCloud.
+With no `--library`, the scan uses the library in `~/Pictures`. When there are several, it asks which (numbered, the System Photo Library first, anything named "backup" last and marked); with nobody at the keyboard (the dashboard), it uses the System Photo Library, the only one that syncs with iCloud. Steps that talk to Photos (`--apply`, `--undo-renames`) first make sure Photos is open on the planned library: they open it, or quit Photos and reopen it on that library, and wait until it answers (`scripts/photos_app.py`).
 
 In the dashboard: **Use my Photos library**, then **Start sorting** (scan, label, your albums, plan), then review the albums, renames and the drag checklist, then **Create albums in Photos**.
 

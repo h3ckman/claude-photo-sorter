@@ -2,7 +2,7 @@
 saves the numbers to work/photos-report.json in this repo.
 
   python scripts/photos_report.py                      # your System Photo Library (the one iCloud syncs)
-  python scripts/photos_report.py --library PATH       # another library
+  python scripts/photos_report.py --library PATH       # a given library (default: the one in ~/Pictures; asks if there are several)
 
 Prints what is in it, how much of it has a preview on this Mac, how many items Photos' own analysis
 can sort by itself, how many Claude calls the rest would take, and how Photos already organizes it
@@ -13,14 +13,14 @@ import argparse, atexit, collections, contextlib, json, os, random, shutil, sys,
 
 sys.path.insert(0, os.path.dirname(__file__))
 from common import ROOT, WORK, categories, save
-from photos_library import LibraryNotFound, Skip, captions_available, items, open_library, system_library_path
+from photos_library import LibraryNotFound, Skip, captions_available, items, choose_library, open_library
 from photos_rules import Signals, active_rules, decide, photos_view
 
 PER_CALL = 90  # files per Claude call, as label_claude.py does
 PEEK = os.path.join(ROOT, "dashboard", "peek")
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--library", help="path to a .photoslibrary (default: your System Photo Library)")
+ap.add_argument("--library", help="path to a .photoslibrary (default: the one in ~/Pictures, or a choice when there are several)")
 ap.add_argument("--json", action="store_true", help="print the numbers as JSON")
 ap.add_argument("--peek", action="store_true",
                 help="for the dashboard: skip captions (faster) and make a few tiny previews in dashboard/peek/")
@@ -29,7 +29,7 @@ args = ap.parse_args()
 snapshot = contextlib.ExitStack()
 atexit.register(snapshot.close)  # the temporary copy of the library's databases is deleted on exit
 try:
-    db = snapshot.enter_context(open_library(args.library or system_library_path()))
+    db = snapshot.enter_context(open_library(choose_library(args.library)))
 except LibraryNotFound as e:
     sys.exit(str(e))
 with_caption = captions_available(db) and not args.peek

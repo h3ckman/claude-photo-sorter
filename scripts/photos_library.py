@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import os
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -84,6 +85,54 @@ def system_library_path() -> str:
     if not path:
         raise LibraryNotFound("Could not find your System Photo Library. Open Photos once, then try again.")
     return path
+
+
+PICTURES = os.path.expanduser("~/Pictures")
+
+
+def libraries_in(folder: str = PICTURES) -> list[str]:
+    """Every .photoslibrary directly in this folder, by name."""
+    if not os.path.isdir(folder):
+        return []
+    return sorted(os.path.join(folder, n) for n in os.listdir(folder)
+                  if n.lower().endswith(".photoslibrary") and os.path.isdir(os.path.join(folder, n)))
+
+
+def choose_library(given: str | None = None, folder: str = PICTURES, ask=input, interactive=None, say=print) -> str:
+    """The library to use: --library when given; else the only library in ~/Pictures; else ask which one
+    (numbered, the System Photo Library first) when someone is at the keyboard; else the System Photo Library.
+    A library whose name says "backup" is listed last and marked, so it isn't opened by mistake."""
+    if given:
+        return given
+    found = libraries_in(folder)
+    try:
+        system = system_library_path()
+    except LibraryNotFound:
+        system = None
+    if system and not any(same_library(system, f) for f in found):
+        found.insert(0, system)
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        if system:
+            return system
+        raise LibraryNotFound(f"No Photos library in {folder}. Pass one with --library PATH.")
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    if not interactive:
+        if system:
+            return system
+        raise LibraryNotFound(f"There are {len(found)} Photos libraries in {folder}. Pass one with --library PATH.")
+    found.sort(key=lambda f: (not (system and same_library(f, system)), "backup" in os.path.basename(f).lower(), f))
+    say("Which Photos library?")
+    for n, f in enumerate(found, 1):
+        note = "  (your System Photo Library: the one iCloud syncs)" if system and same_library(f, system) else \
+            "  (looks like a backup: best left unopened)" if "backup" in os.path.basename(f).lower() else ""
+        say(f"  {n}. {os.path.basename(f)}{note}")
+    while True:
+        answer = ask(f"Type 1-{len(found)} and press Return: ").strip()
+        if answer.isdigit() and 1 <= int(answer) <= len(found):
+            return found[int(answer) - 1]
+        say(f"Please type a number from 1 to {len(found)}.")
 
 
 def last_opened_library_path() -> str | None:

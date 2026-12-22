@@ -11,9 +11,7 @@ Run it in Terminal.app or the Claude app's terminal (either may control Photos):
 It leaves a folder "Sorter probe" with albums "Probe A".."Probe G" in the test library (each made once; H adds one photo to Probe G; I runs the sorter's apply step on 3 "Probe apply" folders; L makes a subfolder with an album in it).
 """
 import os
-import subprocess
 import sys
-import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -37,43 +35,12 @@ def run(body: str):
     return AppleScript(f'tell application "Photos"\n{body}\nend tell').run()
 
 
-def photos_running() -> bool:
-    return subprocess.run(["pgrep", "-x", "Photos"], capture_output=True).returncode == 0
-
-
-def open_test_library(wait=240):
-    """Quit Photos and open the test library, unless Photos already has it open; then wait until it answers."""
-    library = last_opened_library_path()
-    if photos_running() and library and os.path.realpath(library) == os.path.realpath(TEST_LIBRARY):
-        return
-    if not os.path.isdir(TEST_LIBRARY):
-        sys.exit(f"No test library at {TEST_LIBRARY}.")
-    print("Switching Photos to the test library...", flush=True)
-    subprocess.run(["osascript", "-e", 'quit app "Photos"'], check=False)
-    for _ in range(60):
-        if not photos_running():
-            break
-        time.sleep(1)
-    time.sleep(3)  # an `open` sent while Photos is still shutting down is dropped
-    end, opened = time.time() + wait, 0
-    while time.time() < end:
-        if not photos_running() and opened < 4:  # first try, or the last one was dropped
-            subprocess.run(["open", TEST_LIBRARY], check=True)
-            opened += 1
-            print("  opening it in Photos..." if opened == 1 else "  Photos didn't start; asking again...", flush=True)
-        time.sleep(5)
-        library = last_opened_library_path()
-        if photos_running() and library and os.path.realpath(library) == os.path.realpath(TEST_LIBRARY):
-            try:
-                if run("return count of media items"):
-                    return
-            except Exception:
-                pass  # still loading
-    sys.exit("Photos didn't open the test library. Quit Photos, hold Option while opening it, pick the test library, and run this again.")
-
-
 def main():
-    open_test_library()
+    from photos_app import PhotosDidNotOpen, ensure_open
+    try:
+        ensure_open(TEST_LIBRARY, wait=240)
+    except PhotosDidNotOpen as e:
+        sys.exit(str(e))
     library = last_opened_library_path()
     if not library or not os.path.realpath(library).startswith(WORK + os.sep):
         sys.exit(f"Refusing: Photos last opened {library}. Open the test library in {WORK} first "

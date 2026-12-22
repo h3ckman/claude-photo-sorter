@@ -373,11 +373,13 @@ def main():
         sys.exit("Scan a Photos library first: python scripts/scan_photos.py")
 
     if mode is Mode.UNDO_RENAMES:
+        from photos_app import PhotosDidNotOpen, ensure_open
         from photos_gateway import PhotoScriptGateway
         try:
+            ensure_open(src["library"], say=lambda line: print(line, flush=True))
             for line in undo_renames(src["library"], PhotoScriptGateway()):
                 print(line)
-        except (ApplyRefused, PhotosNotOpen) as e:
+        except (ApplyRefused, PhotosNotOpen, PhotosDidNotOpen) as e:
             sys.exit(f"Stopped before changing anything: {e}")
         return
 
@@ -441,13 +443,13 @@ def main():
         print("Run again with --apply to make these changes in Photos.")
         return
 
+    from photos_app import PhotosDidNotOpen, ensure_open
     from photos_gateway import PhotoScriptGateway
-    from photos_library import last_opened_library_path
-    print("Checking that Photos is open...", flush=True)
-    open_now = last_opened_library_path()  # checked again in apply(); this first check runs before Photos is started
-    if not same_library(open_now, plan["library"]):
-        sys.exit(f"Stopped before changing anything: Photos is set to open another library ({open_now or 'unknown'}). "
-                 f"Quit Photos, hold Option while opening it, choose {plan['library']}, then try again.")
+    print("Checking that Photos is open on this library...", flush=True)
+    try:
+        ensure_open(plan["library"], say=lambda line: print(line, flush=True))  # checked again in apply()
+    except PhotosDidNotOpen as e:
+        sys.exit(f"Stopped before changing anything: {e}")
     try:
         gw = PhotoScriptGateway()
         added = apply(plan, gw, progress=lambda line: print(line, flush=True))

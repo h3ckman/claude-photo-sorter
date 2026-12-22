@@ -1,7 +1,7 @@
 """Step 1 in Photos mode: inventory a Photos library, read-only.
 
   python scripts/scan_photos.py                       # your System Photo Library (the one iCloud syncs)
-  python scripts/scan_photos.py --library PATH        # another .photoslibrary
+  python scripts/scan_photos.py --library PATH        # a given .photoslibrary (default: the one in ~/Pictures; asks if there are several)
   python scripts/scan_photos.py --limit 200           # try a random sample first
 
 Writes dashboard/data/inventory.json in the same shape as scan.py, using the previews Photos already
@@ -16,18 +16,18 @@ sys.path.insert(0, os.path.dirname(__file__))
 import thumbs
 from album_layout import TripItem, group_trips
 from common import DATA, WORK, clear_labels, load, save
-from photos_library import LibraryNotFound, Skip, captions_available, existing_albums, items, open_library, system_library_path
+from photos_library import LibraryNotFound, Skip, captions_available, existing_albums, items, choose_library, open_library
 from photos_rules import hints
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--library", help="path to a .photoslibrary (default: your System Photo Library)")
+ap.add_argument("--library", help="path to a .photoslibrary (default: the one in ~/Pictures, or a choice when there are several)")
 ap.add_argument("--limit", type=int, default=0, help="only scan a random sample of N items")
 args = ap.parse_args()
 
 snapshot = contextlib.ExitStack()
 atexit.register(snapshot.close)  # the temporary copy of the library's databases is deleted on exit
 try:
-    db = snapshot.enter_context(open_library(args.library or system_library_path()))
+    db = snapshot.enter_context(open_library(choose_library(args.library)))
 except LibraryNotFound as e:
     sys.exit(str(e))
 
