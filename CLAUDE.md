@@ -69,7 +69,8 @@ The open dashboard refreshes itself when these run.
 | Find new kinds of albums | `.venv/bin/python scripts/discover.py hobbies` or `--ask "..."` (one cheap call on a sample; topics in `discover-topics.json`) |
 | Their own albums | `.venv/bin/python scripts/propose_albums.py` (one Claude call; writes `work/album-renames.json`, which they can edit) |
 | Plan (dry run) | `.venv/bin/python scripts/apply_albums.py` (writes `work/album-plan.json`; show them the albums, renames and drag list) |
-| Create albums | `.venv/bin/python scripts/apply_albums.py --apply` (only after their yes) |
+| Create albums | `.venv/bin/python scripts/apply_albums.py --apply` (only after their yes). Tell them to leave the Photos sidebar alone until it says Done: moving or deleting folders mid-run breaks it. It ends by printing the folder tree and any folder that vanished during the run |
+| Check the result | `.venv/bin/python scripts/photos_tree.py --albums`: compare with the plan, and before telling them it worked |
 | Undo renames | `.venv/bin/python scripts/apply_albums.py --undo-renames` |
 
 Test on a copy of a sample library first, never the person's real one: open it in Photos by holding Option while opening Photos. Afterwards, switch Photos back to their own library the same way. The spec is `docs/specs/photos-albums.md`. Tests: `.venv/bin/pip install -r requirements-dev.txt`, then `.venv/bin/python -m pytest tests` (set `PHOTOS_TEST_LIBRARY` to a sample `.photoslibrary` to include the library tests).
@@ -92,3 +93,4 @@ Test on a copy of a sample library first, never the person's real one: open it i
 - Which library: with no `--library`, `scan_photos.py` and `photos_report.py` use the one in `~/Pictures`, and ask which when there are several (the System Photo Library first, backups last and marked).
 - "Photos changed since the plan was made": an album or folder appeared or disappeared after the plan. Press Start sorting again (or run `apply_albums.py`) to make a fresh plan.
 - "The album ... was expected to be named ...": they renamed one of their albums after the plan. Make the plan again.
+- "The folder ... is missing in Photos" or a folder listed as gone after a run: it was deleted or moved in Photos while the run went (the end-of-run tree says which). Run `photos_tree.py` to see where things are, ask them what they changed, then run `--apply` again: it remakes missing folders and continues.

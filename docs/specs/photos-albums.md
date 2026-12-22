@@ -15,6 +15,7 @@ Sort a macOS Photos library without exporting it, so iCloud Photos picks the res
 | Plan | `scripts/apply_albums.py` (a dry run: writes `work/album-plan.json`) | No |
 | Apply | `scripts/apply_albums.py --apply` | Creates folders and albums, adds items, renames the albums you approved |
 | Undo renames | `scripts/apply_albums.py --undo-renames` | Renames adopted albums back, from the journal |
+| Look | `scripts/photos_tree.py [--albums]` (asks the Photos app: folders, subfolders, album counts) | Reads only |
 
 With no `--library`, the scan uses the library in `~/Pictures`. When there are several, it asks which (numbered, the System Photo Library first, anything named "backup" last and marked); with nobody at the keyboard (the dashboard), it uses the System Photo Library, the only one that syncs with iCloud. Steps that talk to Photos (`--apply`, `--undo-renames`) first make sure Photos is open on the planned library: they open it, or quit Photos and reopen it on that library, and wait until it answers (`scripts/photos_app.py`).
 
@@ -114,9 +115,10 @@ Every file has a `"version"`. Changes are additive. A breaking change gets a new
 
    If one of these checks fails, Photos changed since the plan was made, and the fix is to make the plan again.
 5. **Existing albums** get items added only when the plan lists them, after you reviewed it. A rename happens only for an album in the plan's `renames`, and only if its name is still the old one. Each rename is journaled with both names, so `--undo-renames` can put them back.
-6. **Adds** go 10 items per call. The tool reads each album's current members first and adds only what's missing, logs every batch, and stops at the first error.
-7. **Skipped:** hidden items, shared-album or unsaved shared items, and items without a local preview. Each skip is counted and shown.
-8. **Undo** is a list instead of one folder:
+6. **After a run** (finished or stopped), `--apply` prints the folder tree Photos shows and names every folder that was there when the run started but is gone now, so a change made in Photos during the run is caught at once.
+7. **Adds** go 10 items per call. The tool reads each album's current members first and adds only what's missing, logs every batch, and stops at the first error.
+8. **Skipped:** hidden items, shared-album or unsaved shared items, and items without a local preview. Each skip is counted and shown.
+9. **Undo** is a list instead of one folder:
    - The journal records every folder and album the tool created and every rename.
    - `--undo-renames` reverses the renames.
    - Folders and albums the tool created are deleted by hand in Photos, from the list the dashboard shows. That removes albums only, never photos.

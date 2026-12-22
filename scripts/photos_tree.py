@@ -52,14 +52,36 @@ end run
 '''
 
 
+def ask(with_albums: bool = False) -> str:
+    """The tree as Photos shows it now. Raises RuntimeError when Photos doesn't answer."""
+    r = subprocess.run(["osascript", "-", "yes" if with_albums else "no"], input=TREE, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"Photos didn't answer: {r.stderr.strip()}. Open Photos first.")
+    return r.stdout.rstrip()
+
+
+def folder_paths(text: str) -> set[str]:
+    """{"Top", "Top/Sub", ...} from the tree text (folders only)."""
+    paths, stack = set(), []
+    for line in text.splitlines():
+        stripped = line.lstrip(" ")
+        if not stripped.startswith("["):
+            continue
+        depth = (len(line) - len(stripped)) // 4
+        name = stripped[1:stripped.index("]  ")]
+        stack = stack[:depth] + [name]
+        paths.add("/".join(stack))
+    return paths
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--albums", action="store_true", help="also list every album's name")
     args = ap.parse_args()
-    r = subprocess.run(["osascript", "-", "yes" if args.albums else "no"], input=TREE, capture_output=True, text=True)
-    if r.returncode:
-        sys.exit(f"Photos didn't answer: {r.stderr.strip()}. Open Photos first.")
-    print(r.stdout.rstrip())
+    try:
+        print(ask(args.albums))
+    except RuntimeError as e:
+        sys.exit(str(e))
 
 
 if __name__ == "__main__":

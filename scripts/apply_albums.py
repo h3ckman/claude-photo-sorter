@@ -373,6 +373,39 @@ def created_by_us(journal_path: str, library: str) -> list[str]:
     return sorted(folders) + sorted(f"{f}/{a}" if f else a for f, a in albums)
 
 
+def tree_now() -> str | None:
+    """The folder tree Photos shows now (photos_tree.py), or None when Photos doesn't answer (said, not hidden)."""
+    from photos_tree import ask
+    try:
+        return ask()
+    except RuntimeError as e:
+        print(f"(Couldn't read the folder tree: {e})", flush=True)
+        return None
+
+
+def tree_changes(before: str | None, after: str | None, plan) -> list[str]:
+    """Plain lines on folders that vanished while the run went, and planned folders Photos doesn't show."""
+    from photos_tree import folder_paths
+    if before is None or after is None:
+        return []
+    was, now_ = folder_paths(before), folder_paths(after)
+    lines = [f'  "{f}" was in Photos when the run started and is gone now (deleted or moved in Photos during the run?)'
+             for f in sorted(was - now_)]
+    lines += [f'  "{f["name"]}" is planned but Photos does not show it' for f in plan["folders"]
+              if f["name"] not in now_ and f["name"] not in was]
+    return lines
+
+
+def report_tree(before: str | None, plan) -> None:
+    """After a run: what changed in the folder tree while it ran, and where everything sits now."""
+    after = tree_now()
+    changed = tree_changes(before, after, plan)
+    if changed:
+        print("Folders that changed while this ran:\n" + "\n".join(changed))
+    if after:
+        print("Folders in Photos now (python scripts/photos_tree.py --albums shows album names too):\n" + after)
+
+
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group()
@@ -462,14 +495,17 @@ def main():
         ensure_open(plan["library"], say=lambda line: print(line, flush=True))  # checked again in apply()
     except PhotosDidNotOpen as e:
         sys.exit(f"Stopped before changing anything: {e}")
+    before = tree_now()  # to tell afterwards what changed in Photos while this ran
     try:
         gw = PhotoScriptGateway()
         added = apply(plan, gw, progress=lambda line: print(line, flush=True))
     except (ApplyRefused, PhotosNotOpen) as e:
         sys.exit(f"Stopped before changing anything: {e}")
     except AlbumMisplaced as e:  # already in the journal
+        report_tree(before, plan)
         sys.exit(f"Stopped: {e}")
     except Exception as e:  # already in the journal; say it plainly and stop (items added so far stay added)
+        report_tree(before, plan)
         sys.exit(f"Stopped: {type(e).__name__}: {e}. Items added so far stay in their albums; "
                  "run again to continue where it stopped.")
     src_info = load(os.path.join(DATA, "source.json"), {})
@@ -484,6 +520,7 @@ def main():
     if plan["drags"]:
         print("Now drag these albums into their folders in Photos: "
               + "; ".join(f'"{d["name"]}" into {d["to"]}' for d in plan["drags"]))
+    report_tree(before, plan)
     left = [r for r in plan["retire"] if gw.album_exists(r["album_uuid"])]
     if left:
         print("No longer in the layout; delete these by hand in Photos if you like (their photos stay): "

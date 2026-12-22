@@ -427,3 +427,18 @@ def test_the_title_pass_wins_over_the_first_guess(tmp_path, monkeypatch):
     monkeypatch.setattr(apply_albums, "EXTRAS", str(extras))
     monkeypatch.setattr(apply_albums, "EXTRA_TITLES", str(titles))
     assert apply_albums.load_extras() == {"1": {"extras": ["games"], "game": "Balatro"}, "2": {"extras": [], "game": None}}
+
+
+def test_reports_folders_that_vanished_during_a_run():
+    from apply_albums import tree_changes
+    before = "Top level: 2 albums\n[Trips]  51 albums\n[Vacations]  11 albums\n[Hobbies]  0 albums\n    [Video games]  0 albums"
+    after = "Top level: 2 albums\n[Trips]  62 albums\n[Best of]  0 albums\n    [2024]  1 albums"
+    plan = {"folders": [{"name": "Best of", "status": "new"}, {"name": "Best of/2024", "status": "new"},
+                        {"name": "Hobbies", "status": "new"}, {"name": "Sports", "status": "new"}]}
+    lines = tree_changes(before, after, plan)
+    assert any('"Hobbies" was in Photos when the run started' in l for l in lines)
+    assert any('"Hobbies/Video games" was in Photos' in l for l in lines)
+    assert any('"Vacations" was in Photos' in l for l in lines)
+    assert any('"Sports" is planned but Photos does not show it' in l for l in lines)
+    assert not any("Best of" in l for l in lines)
+    assert tree_changes(None, after, plan) == []
