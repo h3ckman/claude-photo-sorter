@@ -1,13 +1,19 @@
 """A stand-in for Photos, for testing apply_albums.py without touching any library."""
-from photos_gateway import BATCH
+import uuid as uuidlib
+
+from photos_gateway import BATCH, NameChanged
 
 
 class FakeGateway:
-    def __init__(self, library, photos, folders=None, fail_on_add=None):
+    """folders: {folder name}; albums: {album uuid: {"name", "folder" (None: top level), "items": set}}."""
+
+    def __init__(self, library, photos, folders=(), albums=None, fail_on_add=None, misplace=False):
         self.library = library
         self.photos = set(photos)
-        self.folders = {f: {a: set(m) for a, m in albums.items()} for f, albums in (folders or {}).items()}
+        self.folders = set(folders)
+        self.albums = {u: dict(a, items=set(a.get("items", ()))) for u, a in (albums or {}).items()}
         self.fail_on_add = fail_on_add  # raise on this add call (1-based)
+        self.misplace = misplace  # make albums at the top level whatever folder is asked, as Photos 11 did
         self.calls = []
 
     def last_opened_library(self):
@@ -22,22 +28,51 @@ class FakeGateway:
 
     def ensure_folder(self, folder):
         self.calls.append(("ensure_folder", folder))
-        self.folders.setdefault(folder, {})
+        self.folders.add(folder)
 
-    def album_members(self, folder, album):
-        return set(self.folders.get(folder, {}).get(album, set()))
+    def find_album(self, folder, name):
+        return next((u for u, a in self.albums.items() if a["folder"] == folder and a["name"] == name), None)
 
-    def add(self, folder, album, uuids):
+    def create_album(self, folder, name):
+        assert folder is None or folder in self.folders, f"no folder {folder}"
+        u = str(uuidlib.uuid4()).upper()
+        self.calls.append(("create_album", folder, name))
+        self.albums[u] = {"name": name, "folder": None if self.misplace else folder, "items": set()}
+        return u
+
+    def album_in_folder(self, album, folder):
+        return self.albums[album]["folder"] == folder
+
+    def album_exists(self, album):
+        return album in self.albums
+
+    def album_name(self, album):
+        return self.albums[album]["name"]
+
+    def album_members(self, album):
+        return set(self.albums[album]["items"])
+
+    def add(self, album, uuids):
         assert 0 < len(uuids) <= BATCH
         adds = sum(1 for c in self.calls if c[0] == "add") + 1
-        self.calls.append(("add", folder, album, tuple(uuids)))
+        self.calls.append(("add", album, tuple(uuids)))
         if adds == self.fail_on_add:
             raise RuntimeError("Photos stopped answering")
         unknown = [u for u in uuids if u not in self.photos]
         if unknown:
             raise RuntimeError(f"Can't get media item id {unknown[0]}")
-        self.folders[folder].setdefault(album, set()).update(uuids)
+        self.albums[album]["items"].update(uuids)
         return len(uuids)
 
+    def rename_album(self, album, old, new):
+        if self.albums[album]["name"] != old:
+            raise NameChanged(old)
+        self.calls.append(("rename_album", album, old, new))
+        self.albums[album]["name"] = new
+
     def writes(self):
-        return [c for c in self.calls if c[0] in ("ensure_folder", "add")]
+        return [c for c in self.calls if c[0] in ("ensure_folder", "create_album", "add", "rename_album")]
+
+    def named(self, folder, name):
+        u = self.find_album(folder, name)
+        return self.albums[u]["items"] if u else None

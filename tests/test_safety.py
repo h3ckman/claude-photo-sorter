@@ -10,8 +10,11 @@ GATEWAY = os.path.join(ROOT, "scripts", "photos_gateway.py")
 
 # Everything photos_gateway.py may call. Adding a name here means a review of what it does in Photos.
 ALLOWED_CALLS = {"PhotosLibrary", "folder", "create_folder", "album", "create_album",  # photoscript: find/create
-                 "_run", "_variants", "_folder", "_album", "split"}                    # our own helpers
-ALLOWED_HANDLERS = {"photoExists", "albumPhotes", "albumAdd"}  # photoscript AppleScript handlers: check, list, add
+                 "_run", "_variants", "_folder", "album_name", "split",               # our own helpers
+                 "call"}  # runs MAKE_ALBUM_IN_FOLDER only; see test_the_own_script_only_makes_an_album
+# photoscript AppleScript handlers: check, list, add, rename (only after checking the current name), where is it
+ALLOWED_HANDLERS = {"photoExists", "albumExists", "albumName", "albumPhotes", "albumAdd", "albumSetName",
+                    "albumParent", "photosLibraryIsRunning"}  # the last two only read
 
 
 @pytest.mark.parametrize("path", [
@@ -43,7 +46,7 @@ def test_refuses_a_link_that_leads_into_a_library(tmp_path):
         save(str(tmp_path / "innocent" / "x.json"), {})
 
 
-def test_gateway_calls_only_find_create_and_add():
+def test_gateway_calls_only_find_create_add_and_rename():
     tree = ast.parse(open(GATEWAY).read())
     called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
     assert called <= ALLOWED_CALLS, f"photos_gateway.py calls something new: {called - ALLOWED_CALLS}"
@@ -55,6 +58,18 @@ def test_gateway_calls_only_find_create_and_add():
     assert handlers <= ALLOWED_HANDLERS and len(handlers) == runs, "every _run() must name an allowed handler"
 
 
+def test_the_own_script_only_makes_an_album():
+    """The gateway's one script of its own makes an album inside a folder, and nothing else."""
+    from photos_gateway import MAKE_ALBUM_IN_FOLDER
+    tree = ast.parse(open(GATEWAY).read())
+    calls = [n for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "call"]
+    assert [c.args[0].value for c in calls] == ["makeAlbumInFolder"]
+    assert MAKE_ALBUM_IN_FOLDER.count("make new") == 1 and "make new album named" in MAKE_ALBUM_IN_FOLDER
+    for verb in ("delete", "remove", "move", "import", "set name", "duplicate", "add"):
+        assert verb not in MAKE_ALBUM_IN_FOLDER.lower()
+
+
 def test_only_the_gateway_imports_photos_writers():
     for path in glob.glob(os.path.join(ROOT, "scripts", "*.py")):
         if path == GATEWAY:
@@ -64,3 +79,11 @@ def test_only_the_gateway_imports_photos_writers():
         mods |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
         bad = {m for m in mods if m.split(".")[0] == "photoscript" or m == "osxphotos.photosalbum"}
         assert not bad, f"{os.path.basename(path)} imports {bad}; only photos_gateway.py may"
+
+
+def test_rename_checks_the_current_name_first():
+    """albumSetName is called in one place only, right after the name check."""
+    src = open(GATEWAY).read()
+    assert src.count('"albumSetName"') == 1
+    body = src[src.index("def rename_album"):]
+    assert body.index("current != old") < body.index('"albumSetName"')

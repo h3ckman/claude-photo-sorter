@@ -1,0 +1,9 @@
+{
+ "version": 1,
+ "created": "2026-12-20T15:04:05+00:00",
+ "library": "/Users/you/Pictures/Photos Library.photoslibrary",
+ "proposals": [
+  {"album_uuid": "0F5F1A8E-27D1-4C37-8C3C-2E8C2B0C4E11", "old_name": "Disney 2019", "action": "adopt", "key": "trips", "new_name": "2019-10 Disney World", "trip": "t12", "reason": "same trip"},
+  {"album_uuid": "1A2B3C4D-5E6F-4A1B-9C2D-3E4F5A6B7C8D", "old_name": "Wallpapers", "action": "keep", "reason": "not part of the layout"}
+ ]
+}

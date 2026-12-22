@@ -19,6 +19,63 @@ IMG = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif
 VID = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm"}
 
 
+ENV_FILE = os.path.join(ROOT, ".env")  # private settings and keys; never committed
+CLAUDE_SETTINGS = ("CLAUDE_CODE_", "ANTHROPIC_", "CLAUDE_MODEL")  # .env lines passed on to the background `claude`
+
+
+def dotenv(path=ENV_FILE):
+    """KEY=value lines from .env, values unquoted. Blank lines and # comments are skipped."""
+    out = {}
+    if os.path.exists(path):
+        for line in open(path):
+            k, sep, v = line.strip().partition("=")
+            k = k.strip().removeprefix("export ").strip()
+            if sep and k and not k.startswith("#"):
+                out[k] = v.strip().strip('"').strip("'")
+    return out
+
+
+def setting(name, default=None):
+    """A setting from the environment, else from .env, else the default."""
+    return os.environ.get(name) or dotenv().get(name) or default
+
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
+
+
+def claude_effort():
+    """How hard the background `claude` thinks: SORTER_EFFORT in the environment or .env, else low
+    (not CLAUDE_EFFORT: the Claude app sets that for its own sessions, and it would leak in).
+    Picking a folder for a photo is a quick visual call, and low keeps a big library cheap and fast."""
+    level = setting("SORTER_EFFORT", "low")
+    if level not in EFFORTS:
+        raise ValueError(f"SORTER_EFFORT must be one of {', '.join(EFFORTS)}; it is {level!r}")
+    return level
+
+
+def claude_env():
+    """The environment for the background `claude` calls: this one, plus any Claude settings in .env
+    (for example CLAUDE_CODE_USE_FOUNDRY=1 and ANTHROPIC_FOUNDRY_API_KEY=... to use an Azure Foundry
+    deployment instead of your Claude plan). .env wins, so the settings don't depend on how the server
+    was started. CLAUDE_CODE_EFFORT_LEVEL is left out: it would override the --effort the sorter passes,
+    so SORTER_EFFORT is the one place to set it."""
+    extra = {k: v for k, v in dotenv().items() if k.startswith(CLAUDE_SETTINGS)}
+    env = os.environ | extra
+    env.pop("CLAUDE_CODE_EFFORT_LEVEL", None)
+    return env
+
+
+USAGE_LOG = os.path.join(WORK, "claude-usage.jsonl")  # schemas/claude-usage.v1.schema.json
+
+
+def record_usage(script, model, effort, calls, files, tokens, cost_usd, seconds):
+    """One line per run of Claude, so a sample run's numbers survive the log being replaced."""
+    import datetime
+    append_line(USAGE_LOG, {"version": 1, "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                            "script": script, "model": model, "effort": effort, "calls": calls, "files": files,
+                            "tokens": tokens, "cost_usd": round(cost_usd, 4), "seconds": round(seconds)})
+
+
 class InsidePhotosLibrary(Exception):
     """Raised before any write that would land inside a Photos library package."""
 
@@ -52,16 +109,23 @@ def append_line(path, obj):
         f.write(json.dumps(obj) + "\n")
 
 
+def fits(category, kind):
+    """A photo fits photo and "any" folders, a video fits video and "any" folders."""
+    return category["kind"] in (kind, "any")
+
+
 def resolve_labels(recs, cats, claude, jev, overrides):
     """One folder key per file id.
 
     claude: {id: key} from work/labels/*.json (Claude batches, and Photos' own rules in Photos mode)
     jev: {id: {"key", "confidence"}}; Jev wins when it is >= 70% confident, otherwise Claude
     overrides: {id: key}, moves made by hand in the dashboard; they win
-    A missing or wrong-kind label goes to the last folder of the file's kind (the catch-all).
+    A missing or wrong-kind label goes to the last folder that fits the file's kind (the catch-all).
+    Folders decided from Photos' own data only (from_photos) are never a label or a catch-all.
     Returns (labels, missing, fixed): how many had no label, and how many had a wrong-kind one.
     """
     labels, fixed, missing = {}, 0, 0
+    pickable = {k: c for k, c in cats.items() if not c.get("from_photos")}
     for r in recs:
         k = str(r["id"])
         j = jev.get(k, {})
@@ -69,13 +133,13 @@ def resolve_labels(recs, cats, claude, jev, overrides):
         pick = pick or claude.get(k)
         if pick is None:
             missing += 1
-        if pick not in cats or cats[pick]["kind"] != r["kind"]:  # photos only in photo folders, videos in video folders
-            fallback = [c for c in cats.values() if c["kind"] == r["kind"]][-1]["key"]
+        if pick not in pickable or not fits(pickable[pick], r["kind"]):  # photos only in photo folders, videos in video folders
+            fallback = [key for key, c in pickable.items() if fits(c, r["kind"])][-1]
             fixed += pick is not None
             pick = fallback
         labels[k] = pick
     for k, v in overrides.items():
-        if k in labels and v in cats:
+        if k in labels and v in pickable:
             labels[k] = v
     return labels, missing, fixed
 
@@ -94,13 +158,32 @@ def categories_file(mode=None):
     return CATEGORIES_PHOTOS if mode == "photos" else CATEGORIES
 
 
-def categories(mode=None):
+def categories_doc(mode=None):
+    """The whole folder-list file as a version 2 document: {"version": 2, "categories": [...], ...}.
+    Version 1 (folder mode, and Photos mode before the layout) is a plain list; it's read as version 2."""
     path = categories_file(mode)
-    cats = load(path)
-    if cats is None:
+    doc = load(path)
+    if doc is None:
         raise FileNotFoundError(f"Missing folder list: {path}")
+    if isinstance(doc, list):
+        doc = {"version": 2, "categories": doc}
+    if doc.get("version") != 2:
+        raise ValueError(f"{os.path.basename(path)} has version {doc.get('version')!r}; this sorter reads versions 1 and 2")
+    cats = doc["categories"]
     keys = [c["key"] for c in cats]
     assert len(keys) == len(set(keys)), f"{os.path.basename(path)} has duplicate keys"
     for kind in ("photo", "video"):
-        assert any(c["kind"] == kind for c in cats), f"{os.path.basename(path)} needs at least one {kind} folder"
-    return cats
+        assert any(fits(c, kind) and not c.get("from_photos") for c in cats), \
+            f"{os.path.basename(path)} needs at least one folder that takes {kind}s"
+    return doc
+
+
+def categories(mode=None):
+    return categories_doc(mode)["categories"]
+
+
+def save_categories(mode, cats):
+    """Write a new folder list, keeping the file's own shape (a list in version 1, a document in version 2)."""
+    path = categories_file(mode)
+    doc = load(path)
+    save(path, dict(doc, categories=cats) if isinstance(doc, dict) else cats)

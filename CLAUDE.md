@@ -8,7 +8,11 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 2. **Ask before anything that costs money.** Jev (TypeSafe) is billed per file. Run `label_jev.py --estimate`, show the files and tokens, and wait for a yes.
 3. **Keep their photos private.** Never commit anything in `dashboard/data/`, `dashboard/peek/`, `work/` or `.env`.
 4. One question at a time, with numbered options they can answer with a number.
-5. **Photos library: albums only.** Read a `.photoslibrary` only through `scan_photos.py` or `photos_report.py` (osxphotos, from a temporary snapshot). Change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It only adds items to albums inside one "Photo Sorter" folder. Never remove, delete, import or edit anything in Photos, and never download originals from iCloud. Never rebuild what Photos already shows by itself (People & Pets, Selfies, Screenshots, Screen Recordings, Trips, Memories): Photos' own data only informs our categories.
+5. **Photos library: albums only.**
+   - **Reading:** read a `.photoslibrary` only through `scan_photos.py` or `photos_report.py` (osxphotos, from a temporary snapshot).
+   - **Changing:** change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It does only four things: create top-level folders and albums, add items to albums, and rename the person's own albums that the plan lists, after checking each one still has its old name. Every change is journaled.
+   - **Never:** remove, delete, move, import or edit anything in Photos, touch shared albums, or download originals from iCloud.
+   - **Photos' own views:** never rebuild what Photos already shows by itself (People & Pets, Selfies, Screenshots, Screen Recordings, Documents, Memories). Photos' own data only informs our albums. Dated trip albums are the one deliberate exception, made from Photos' trip data.
 
 ## When someone gives you this repo's link (the usual case)
 
@@ -52,19 +56,21 @@ Photos fly into their folders as labels come in. After sorting: **Sort with Clau
 
 The open dashboard refreshes itself when these run.
 
-**Photos albums mode (Mac).** Sorts a Photos library in place into albums, so iCloud Photos picks them up. One-time setup: `./setup.sh --photos`. The app that runs the sorter (Terminal, or Claude) needs Full Disk Access to read the library; the person turns that on in System Settings > Privacy & Security. In the dashboard: **Use my Photos library** (or **or another library** for a test library), **Start sorting**, check the albums, then **Create albums in Photos**.
+**Photos albums mode (Mac).** Sorts a Photos library in place into albums, so iCloud Photos picks them up. One-time setup: `./setup.sh --photos`. The app that runs the sorter (Terminal, or Claude) needs Full Disk Access to read the library; the person turns that on in System Settings > Privacy & Security. In the dashboard: **Use my Photos library** (or **or another library** for a test library), **Start sorting**, check the albums, then **Create albums in Photos**. Albums go at the top level of Photos in a fixed layout (Trips dated by month, Everyday and Best of by year, Celebrations, Life events, Kids & school, Sports, Outings, Home, Family). Photos can't move albums by script, so the person drags adopted albums into their folders from the plan's list.
 
 | Step | Command |
 |---|---|
 | Look first (read-only) | `.venv/bin/python scripts/photos_report.py [--library PATH]` |
 | Scan | `.venv/bin/python scripts/scan_photos.py [--library PATH] [--limit 200]` |
 | Labels | `.venv/bin/python scripts/label_claude.py` (Photos' own analysis sorts selfies, screen recordings, documents and pets first; the rest goes to Claude with Photos' captions, labels, trips, holidays and places as hints) |
-| Plan (dry run) | `.venv/bin/python scripts/apply_albums.py` (writes `work/album-plan.json`; show it to them) |
+| Their own albums | `.venv/bin/python scripts/propose_albums.py` (one Claude call; writes `work/album-renames.json`, which they can edit) |
+| Plan (dry run) | `.venv/bin/python scripts/apply_albums.py` (writes `work/album-plan.json`; show them the albums, renames and drag list) |
 | Create albums | `.venv/bin/python scripts/apply_albums.py --apply` (only after their yes) |
+| Undo renames | `.venv/bin/python scripts/apply_albums.py --undo-renames` |
 
 Test on a copy of a sample library first, never the person's real one: open it in Photos by holding Option while opening Photos. Afterwards, switch Photos back to their own library the same way. The spec is `docs/specs/photos-albums.md`. Tests: `.venv/bin/pip install -r requirements-dev.txt`, then `.venv/bin/python -m pytest tests` (set `PHOTOS_TEST_LIBRARY` to a sample `.photoslibrary` to include the library tests).
 
-**Choosing folders.** Folders live in `categories.json` (`key`, `kind` photo or video, `label`, `emoji`, `rule`); Photos albums mode uses `categories-photos.json`, the same format, with no People folder. The `rule` is what the model reads. Offer: 1) the standard folders, 2) folders you suggest after looking at `work/sample/` (a creator gets "Content analytics" and "Talking heads", a parent gets "Kids" and "School"), or 3) their own list. Keep at least one photo and one video folder, and make the last folder of each kind a catch-all.
+**Choosing folders.** Folders live in `categories.json` (`key`, `kind` photo or video, `label`, `emoji`, `rule`). Photos albums mode uses `categories-photos.json` (version 2: also `folder`, `dated`, `view`, `kind: "any"`, and a `best_of` block; see `docs/specs/photos-albums.md`). Its order is the priority order, and it has no People folder. The `rule` is what the model reads. Offer: 1) the standard folders, 2) folders you suggest after looking at `work/sample/` (a creator gets "Content analytics" and "Talking heads", a parent gets "Kids" and "School"), or 3) their own list. Keep at least one photo and one video folder, and make the last folder of each kind a catch-all.
 
 **Labelling yourself instead of `label_claude.py`.** Run `sheets.py`; each sheet in `work/sheets/` shows 30 previews tagged with ids. `VIDEO` tags need a video folder. Write `work/labels/<name>.json` as `{"id": "key"}` for every id. Use subagents for big libraries.
 
@@ -75,7 +81,9 @@ Test on a copy of a sample library first, never the person's real one: open it i
 - A batch failed: press Start sorting again. Finished batches are kept.
 - HEIC photos fail to open: `.venv/bin/pip install -U pillow-heif`.
 - Jev 401: the key in `.env` is wrong. Jev 400 "Invalid image dimensions": leave `JEV_MODEL` unset.
+- Labelling through an Azure Foundry (or other) deployment instead of their Claude plan: they put the settings in `.env` (never committed), for example `CLAUDE_CODE_USE_FOUNDRY=1`, `ANTHROPIC_FOUNDRY_RESOURCE=...`, `ANTHROPIC_FOUNDRY_API_KEY=...` and `CLAUDE_MODEL=<a model their deployment serves>`. Every `CLAUDE_CODE_*`, `ANTHROPIC_*` and `CLAUDE_MODEL` line is passed to the background `claude`. Effort is `--effort low` unless `.env` sets `SORTER_EFFORT` (low, medium, high, xhigh or max). That's paid per token: after a sample run, the log's "Claude usage" line gives the cost to scale up, and you ask before the full run. Let them type the key into `.env` themselves.
 - "Failed to authenticate" during labelling: Claude Code's sign-in has expired for the terminal running the server. Ask them to run `claude` in a terminal and sign in again, then press Start sorting again.
 - "macOS blocked reading the Photos library": the app running the sorter needs Full Disk Access (System Settings > Privacy & Security), then quit and reopen that app.
 - "Photos is set to open another library": Photos' scripting works on the library Photos last opened. Quit Photos, hold Option while opening it, pick the library that was scanned.
-- "A folder named Photo Sorter already exists": it wasn't made by this tool. Ask them to rename theirs, or use `apply_albums.py --folder "Another name"`.
+- "Photos changed since the plan was made": an album or folder appeared or disappeared after the plan. Press Start sorting again (or run `apply_albums.py`) to make a fresh plan.
+- "The album ... was expected to be named ...": they renamed one of their albums after the plan. Make the plan again.

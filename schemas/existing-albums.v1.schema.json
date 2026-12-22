@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "existing-albums.v1.schema.json",
+  "title": "Your albums",
+  "description": "work/existing-albums.json, written by scan_photos.py (read-only, osxphotos): the albums and folders already in the library. Shared and smart albums are left out.",
+  "type": "object",
+  "required": ["version", "library", "folders", "albums"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "library": {"type": "string"},
+    "folders": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "Every folder, as its path from the top level"},
+    "albums": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["uuid", "title", "folder", "count", "members"],
+        "additionalProperties": false,
+        "properties": {
+          "uuid": {"type": "string"},
+          "title": {"type": "string"},
+          "folder": {"type": "array", "items": {"type": "string"}, "description": "Folder path; empty: the top level"},
+          "count": {"type": "integer", "minimum": 0},
+          "start": {"type": ["integer", "null"], "description": "Unix seconds of the oldest item"},
+          "end": {"type": ["integer", "null"]},
+          "members": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

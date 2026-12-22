@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import DATA, JEV_OUT, ROOT, THUMBS, categories, load, save
+from common import DATA, JEV_OUT, ROOT, THUMBS, categories, fits, load, save, setting
 
 TOKENS_PER_FILE = 980  # measured: ~870 image tokens + question + ~108 output tokens
 URL = "https://api.typesafe.ai/v1/systemone"
@@ -32,20 +32,14 @@ if "--estimate" in sys.argv:
 
 def env_key():
     for name in ("JEV_KEY", "TYPESAFE_API_KEY"):
-        if os.environ.get(name):
-            return os.environ[name]
-    env = os.path.join(ROOT, ".env")
-    if os.path.exists(env):
-        for line in open(env):
-            k, _, v = line.strip().partition("=")
-            if k.strip() in ("JEV_KEY", "TYPESAFE_API_KEY") and v.strip():
-                return v.strip().strip('"').strip("'")
+        if setting(name):
+            return setting(name)
     sys.exit("No Jev key found. Put JEV_KEY=your-key in a file called .env in this folder.")
 
 
 KEY = env_key()
 cats = categories()
-crit = {k: {c["key"]: c["rule"] for c in cats if c["kind"] == k} for k in ("photo", "video")}
+crit = {k: {c["key"]: c["rule"] for c in cats if fits(c, k) and not c.get("from_photos")} for k in ("photo", "video")}
 
 
 def ask(r):

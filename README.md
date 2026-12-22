@@ -45,10 +45,19 @@ It shows how long it usually takes, then sorts on its own while you watch every 
 Don't want to export? The sorter can read your Photos library in place and put everything into **albums**, which iCloud Photos syncs to your iPhone and other devices.
 
 - **Your photos aren't changed, moved, exported or downloaded.** The sorter reads a temporary copy of the library's database and the small previews Photos keeps on your Mac.
-- **No copies of what Photos already does.** People & Pets, Selfies, Screenshots, Screen Recordings, Trips and Memories stay Photos' own job. The sorter only makes albums Photos doesn't have, like Celebrations & holidays, Sports & games or Food & drinks. Photos mode uses its own folder list, `categories-photos.json`, which has no People folder: photos of people are filed by what's happening.
-- **Photos' knowledge helps, for free.** Photos' own analysis sorts the obvious items without Claude. For the rest, Claude gets Photos' captions, labels, trips, holidays and places as hints.
-- **You check the albums before anything happens.** Nothing in Photos changes until you press **Create albums in Photos**. It then only adds photos to albums inside one new **Photo Sorter** folder.
-- **To undo,** delete that folder in Photos. The albums go, your photos stay.
+- **A layout that answers "when was that?"** Albums sit at the top level of Photos, in folders:
+  - **Trips:** one per trip, dated: `2024-10 Disney World`.
+  - **Everyday:** one per year: `2024 Everyday`.
+  - **Celebrations, Life events, Kids & school, Sports, Outings, Home, Family:** albums like Birthdays, Christmas, Graduations, Beach days or Projects & repairs, each spanning all years.
+  - **Best of:** a yearly album of your favorites: `2024 Best of`.
+  - **At the top level:** Funny & memes, and Ideas & wish lists.
+
+  Videos go in the same albums as photos. The layout is `categories-photos.json`, and you can edit it.
+- **No copies of what Photos already does.** People & Pets, Selfies, Screenshots, Screen Recordings, Documents and Receipts, and Memories stay Photos' own job: those items get no album.
+- **Photos' knowledge helps, for free.** Photos' own analysis sorts the obvious items (holidays it can see, birthdays, games and shows you went to) without Claude. For the rest, Claude gets Photos' captions, labels, trips, holidays and places as hints.
+- **Your own albums can join in.** Claude suggests which of your albums match the layout, for example `Disney 2019` becomes `2019-10 Disney World`. New photos for that album go into it. Photos can't move albums by script, so you drag those into their folders yourself, from a short checklist. Shared albums are never touched.
+- **You check everything before anything happens.** Nothing in Photos changes until you press **Create albums in Photos**. It only creates folders and albums, adds photos and renames the albums you approved. It never removes, moves or deletes anything.
+- **To undo,** `apply_albums.py --undo-renames` puts your album names back. The dashboard lists every folder and album the sorter made, so you can delete them in Photos. The albums go, your photos stay.
 
 Set up once with `./setup.sh --photos`. Then give the app you run it from (Terminal, or Claude) **Full Disk Access** in System Settings > Privacy & Security. In the dashboard, press **Use my Photos library**. Hidden photos, shared-album photos and anything without a preview on your Mac are left out and counted.
 
@@ -104,7 +113,9 @@ Want a look without your own photos? Run `./start.sh --demo`.
 ./start.sh          # opens http://127.0.0.1:8765
 ```
 
-Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`, and for Photos albums `photos_report.py`, `scan_photos.py`, `apply_albums.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+ (3.10+ for Photos albums), and ffmpeg for video previews (`brew install ffmpeg`).
+**Labelling through Azure Foundry or another deployment** instead of your Claude plan: put its settings in a `.env` file in this folder (it's never committed), for example `CLAUDE_CODE_USE_FOUNDRY=1`, `ANTHROPIC_FOUNDRY_RESOURCE=your-resource`, `ANTHROPIC_FOUNDRY_API_KEY=your-key` and `CLAUDE_MODEL=a-model-your-deployment-serves`. That's billed per token. After each run the log shows a "Claude usage" line, so try a sample first. Claude labels at low effort by default; set `SORTER_EFFORT=medium` (or `high`) in `.env` for more careful, slower and costlier labels.
+
+Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`, and for Photos albums `photos_report.py`, `scan_photos.py`, `propose_albums.py`, `apply_albums.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+ (3.10+ for Photos albums), and ffmpeg for video previews (`brew install ffmpeg`).
 
 Tests: `.venv/bin/pip install -r requirements-dev.txt`, then `.venv/bin/python -m pytest tests`.
 

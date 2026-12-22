@@ -39,3 +39,13 @@ def test_same_results_as_before_on_random_inputs():
         jev = {str(i): {"key": rnd.choice(keys[:-1]), "confidence": rnd.random()} for i in range(20) if rnd.random() < 0.4}
         overrides = {str(i): rnd.choice(keys[:-1]) for i in range(25) if rnd.random() < 0.1}
         assert resolve_labels(recs, cats, claude, jev, overrides) == before(recs, cats, claude, jev, overrides)
+
+
+def test_any_folders_take_both_kinds_and_photos_only_folders_are_never_picked():
+    cats = {"docs": {"kind": "photo"}, "trips": {"kind": "any", "from_photos": True},
+            "beach": {"kind": "any"}, "everyday": {"kind": "any"}}
+    recs = [{"id": 0, "kind": "video"}, {"id": 1, "kind": "video"}, {"id": 2, "kind": "photo"}, {"id": 3, "kind": "photo"}]
+    claude = {"0": "beach", "1": "docs", "2": "trips"}
+    labels, missing, fixed = resolve_labels(recs, cats, claude, {}, {"3": "trips"})
+    assert labels == {"0": "beach", "1": "everyday", "2": "everyday", "3": "everyday"}
+    assert (missing, fixed) == (1, 2)

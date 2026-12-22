@@ -64,6 +64,13 @@ class PhotoFacts:
     activities: tuple[str, ...] = ()
     seasons: tuple[str, ...] = ()
     moment: str | None = None    # Photos' moment (a time-and-place group): "<title>|<subtitle>", if titled
+    favorite: bool = False       # hearted in Photos
+    score: float | None = None   # Photos' overall quality score (higher is better), None if not analyzed
+
+    @property
+    def place(self) -> str:
+        """The moment's title (a place, like "Cape Cod"), or ""."""
+        return self.moment.split("|")[0].strip() if self.moment else ""
 
 
 class LibraryNotFound(Exception):
@@ -165,6 +172,19 @@ def _moment(p) -> str | None:
     return f"{m.title or ''}|{m.subtitle or ''}"
 
 
+def _taken(date) -> int | None:
+    """Unix seconds, or None when Photos has no date: it stores that as the very start of 1970 (UTC)."""
+    if not isinstance(date, datetime.datetime):
+        return None
+    t = int(date.timestamp())
+    return None if t == 0 else t
+
+
+def _score(p) -> float | None:
+    s = p.score
+    return float(s.overall) if s is not None and s.overall is not None else None
+
+
 def facts(p, with_caption: bool) -> PhotoFacts:
     si = p.search_info
     preview = _preview(p)
@@ -176,7 +196,7 @@ def facts(p, with_caption: bool) -> PhotoFacts:
         width=int(p.width or 0),
         height=int(p.height or 0),
         bytes=int(p.original_filesize or 0),
-        taken=int(taken.timestamp()) if isinstance(taken, datetime.datetime) else None,
+        taken=_taken(taken),
         preview=preview,
         icloud_only=bool(p.ismissing),
         selfie=bool(p.selfie),
@@ -195,6 +215,8 @@ def facts(p, with_caption: bool) -> PhotoFacts:
         activities=tuple(si.activities) if si else (),
         seasons=tuple(si.season) if si and isinstance(si.season, list) else ((si.season,) if si and si.season else ()),
         moment=_moment(p),
+        favorite=bool(p.favorite),
+        score=_score(p),
     )
 
 
@@ -204,3 +226,23 @@ def items(db, with_caption: bool | None = None) -> Iterator[PhotoFacts]:
         with_caption = captions_available(db)
     for p in db.photos():
         yield facts(p, with_caption)
+
+
+def _folder_paths(folders, parent=()) -> Iterator[tuple[str, ...]]:
+    for f in folders:
+        path = parent + (f.title,)
+        yield path
+        yield from _folder_paths(f.subfolders, path)
+
+
+def existing_albums(db) -> dict:
+    """Your albums and folders (schemas/existing-albums.v1.schema.json). Shared and smart albums are left out:
+    osxphotos' album_info lists only your own regular albums."""
+    albums = []
+    for a in db.album_info:
+        dates = [int(p.date.timestamp()) for p in a.photos if isinstance(p.date, datetime.datetime)]
+        albums.append({"uuid": a.uuid, "title": a.title or "", "folder": list(a.folder_names), "count": len(a.photos),
+                       "start": min(dates, default=None), "end": max(dates, default=None),
+                       "members": [p.uuid for p in a.photos]})
+    return {"version": 1, "library": db.library_path, "folders": [list(p) for p in _folder_paths(db.folder_info)],
+            "albums": albums}

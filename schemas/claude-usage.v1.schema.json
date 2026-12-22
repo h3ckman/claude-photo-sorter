@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "claude-usage.v1.schema.json",
+  "title": "One line of work/claude-usage.jsonl: what one run of Claude used",
+  "type": "object",
+  "required": ["version", "at", "script", "model", "effort", "calls", "files", "tokens", "cost_usd", "seconds"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "at": {"type": "string", "format": "date-time"},
+    "script": {"enum": ["label_claude", "propose_albums"]},
+    "model": {"type": "string", "minLength": 1},
+    "effort": {"enum": ["low", "medium", "high", "xhigh", "max"]},
+    "calls": {"type": "integer", "minimum": 0, "description": "Calls that really asked Claude (batches already labelled are not counted)"},
+    "files": {"type": "integer", "minimum": 0, "description": "Files those calls labelled (0 for propose_albums)"},
+    "tokens": {"type": "integer", "minimum": 0, "description": "Input, cache reads and writes, and output, as Claude Code reports them"},
+    "cost_usd": {"type": "number", "minimum": 0, "description": "Claude Code's own estimate"},
+    "seconds": {"type": "integer", "minimum": 0}
+  }
+}

@@ -186,8 +186,8 @@ input, textarea, select { font: 13px var(--font); }
   .board { grid-template-columns: minmax(0, 1fr); }
   .stage { min-height: 420px; order: -1; }
   .col { overflow: visible; }
-  .folder-row { grid-template-columns: 44px minmax(0, 1fr) 34px; }
-  .folder-row .rule, .folder-row .mx-seg { grid-column: 2 / -1; }
+  .folder-row, .folder-row.lib { grid-template-columns: 44px minmax(0, 1fr) 34px; }
+  .folder-row .rule, .folder-row .mx-seg, .folder-row .pfolder { grid-column: 2 / -1; }
   .mx-title .mx-sub { display: none; }
 }
 @media (max-width: 560px) {
@@ -209,3 +209,12 @@ input, textarea, select { font: 13px var(--font); }
 .album-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; break-inside: avoid; }
 .album-list b { font-variant-numeric: tabular-nums; }
 .run.albums .meta.stop { color: var(--brand); margin: 8px 0; }
+.run.albums { max-height: min(70vh, 640px); overflow: auto; }
+.album-group { margin: 6px 0; border-top: 1px solid var(--hair); padding-top: 6px; }
+.album-group > summary { cursor: pointer; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; list-style: none; }
+.album-group > summary::-webkit-details-marker { display: none; }
+.album-group > summary .num { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.album-group .album-list { columns: 1; max-height: none; }
+.album-list .tag { color: var(--ink-3); }
+.album-list.pairs { columns: 1; }
+.folder-row.lib { grid-template-columns: 44px minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.4fr) auto 34px; }

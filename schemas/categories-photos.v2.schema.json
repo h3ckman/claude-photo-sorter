@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "categories-photos.v2.schema.json",
+  "title": "Photos-mode album layout",
+  "description": "categories-photos.json: the albums Photos mode sorts into, in priority order. Version 1 was a plain list of {key, kind, label, emoji, rule}; readers still accept it.",
+  "type": "object",
+  "required": ["version", "categories"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 2},
+    "best_of": {
+      "type": "object",
+      "description": "One 'YYYY <label>' album per year in this folder: favorites first, then the best-scored photos",
+      "required": ["folder", "label", "per_year", "max", "per_day"],
+      "additionalProperties": false,
+      "properties": {
+        "folder": {"$ref": "#/$defs/name"},
+        "label": {"$ref": "#/$defs/name"},
+        "per_year": {"type": "integer", "minimum": 1, "description": "Fill up to this many with top-scored photos when there are fewer favorites"},
+        "max": {"type": "integer", "minimum": 1, "description": "At most this many, favorites included"},
+        "per_day": {"type": "integer", "minimum": 1, "description": "At most this many filler photos from one day"}
+      }
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["key", "kind", "label", "rule"],
+        "additionalProperties": false,
+        "properties": {
+          "key": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+          "kind": {"enum": ["photo", "video", "any"], "description": "any: photos and videos share the album"},
+          "label": {"$ref": "#/$defs/name"},
+          "emoji": {"type": "string"},
+          "rule": {"type": "string", "minLength": 1, "description": "What Claude reads to decide"},
+          "folder": {"$ref": "#/$defs/name", "description": "Top-level folder in Photos; absent means the album sits at the top level"},
+          "dated": {"enum": ["trip", "year"], "description": "trip: 'YYYY-MM Place' per trip; year: 'YYYY Label' per year"},
+          "view": {"type": "string", "minLength": 1, "description": "Photos' own view that already shows these items: no album"},
+          "from_photos": {"type": "boolean", "description": "Decided from Photos' data only; never offered to Claude"},
+          "other": {"type": "boolean", "description": "The folder's fallback album: small albums in the folder fold into it"},
+          "best_of": {"type": "boolean", "description": "false: never picked for a Best of album"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "minLength": 1, "maxLength": 31, "pattern": "^[^/]+$"}
+  }
+}

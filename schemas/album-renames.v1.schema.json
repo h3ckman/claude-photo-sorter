@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "album-renames.v1.schema.json",
+  "title": "Your albums: proposals",
+  "description": "work/album-renames.json, written by propose_albums.py (Claude) and editable by hand: which of your albums join the layout, and their new names.",
+  "type": "object",
+  "required": ["version", "created", "library", "proposals"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "library": {"type": "string"},
+    "proposals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["album_uuid", "old_name", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "album_uuid": {"type": "string", "pattern": "^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$"},
+          "old_name": {"type": "string"},
+          "action": {"enum": ["adopt", "keep"], "description": "adopt: rename into the layout and file new items in it; keep: leave it alone"},
+          "key": {"type": "string", "description": "adopt: the category it becomes"},
+          "new_name": {"type": "string", "minLength": 1, "maxLength": 31, "pattern": "^[^/]+$"},
+          "trip": {"type": "string", "description": "adopt into Trips: the Photos trip (photos-source.json trips id) this album is; that trip's album takes new_name"},
+          "reason": {"type": "string"}
+        },
+        "if": {"properties": {"action": {"const": "adopt"}}},
+        "then": {"required": ["key", "new_name"]}
+      }
+    }
+  }
+}

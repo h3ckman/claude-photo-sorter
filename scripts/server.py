@@ -10,7 +10,7 @@ import glob, hashlib, importlib.util, io, json, mimetypes, os, random, re, shuti
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CATEGORIES, CATEGORIES_PHOTOS, DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, categories_file, library_mode, load, save
+from common import DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, categories, setting, categories_file, fits, library_mode, load, save, save_categories
 
 PORT = int(os.environ.get("PORT", 8765))
 DASH = os.path.join(ROOT, "dashboard")
@@ -24,10 +24,7 @@ job = {"step": None, "running": False, "log": [], "code": None, "phase": None, "
 
 
 def has_jev_key():
-    if os.environ.get("JEV_KEY") or os.environ.get("TYPESAFE_API_KEY"):
-        return True
-    env = os.path.join(ROOT, ".env")
-    return os.path.exists(env) and bool(re.search(r"^(JEV_KEY|TYPESAFE_API_KEY)=\S", open(env).read(), re.M))
+    return bool(setting("JEV_KEY") or setting("TYPESAFE_API_KEY"))
 
 
 def photos_available():
@@ -39,9 +36,14 @@ def plan_summary():
     plan = load(PLAN)
     if not plan:
         return None
-    return {"folder": plan["folder"], "library": plan["library"], "skipped": plan["skipped"],
-            "decided_by": plan["decided_by"], "left_to_photos": plan.get("left_to_photos", []), "albums": [{"key": a["key"], "name": a["name"], "count": len(a["uuids"])}
-                                                         for a in plan["albums"]]}
+    if plan.get("version") == 1:  # every album in one folder, nothing renamed
+        plan = dict(plan, folders=[{"name": plan["folder"], "status": "new"}], renames=[], drags=[], merged=[], trial=False,
+                    albums=[dict(a, folder=plan["folder"], status="new") for a in plan["albums"]])
+    return {"library": plan["library"], "skipped": plan["skipped"], "trial": plan["trial"],
+            "decided_by": plan["decided_by"], "left_to_photos": plan.get("left_to_photos", []),
+            "folders": plan["folders"], "renames": plan["renames"], "drags": plan["drags"], "merged": plan["merged"],
+            "albums": [{"key": a["key"], "name": a["name"], "folder": a["folder"], "status": a["status"], "count": len(a["uuids"])}
+                       for a in plan["albums"]]}
 
 
 def state():
@@ -55,7 +57,7 @@ def state():
         "photos_available": photos_available(),
         "plan": plan_summary() if photos_mode else None,
         "albums": src.get("albums"),  # Photos mode: set once albums were created
-        "category_lists": {"folder": load(CATEGORIES, []), "photos": load(CATEGORIES_PHOTOS, [])},  # one per mode
+        "category_lists": {"folder": categories("folder"), "photos": categories("photos")},  # one per mode
         "source": src.get("source"), "limit": src.get("limit"), "sorted": src.get("sorted"),
         "files": len(inv), "bytes": sum(r["bytes"] for r in inv),
         "steps": {
@@ -141,6 +143,8 @@ def sort_all(args):
         raise ValueError("Choose your Photos library first.")
     if not source or not os.path.isdir(os.path.expanduser(source)):
         raise ValueError("Choose the folder with your photos first.")
+    if not photos and source.rstrip("/").endswith(".photoslibrary"):
+        raise ValueError("That's a Photos library. Use \"Use my Photos library\" or \"or another library\" to sort it into albums.")
     if labeler == "claude" and not shutil.which("claude"):
         raise ValueError("Claude Code is not installed, so it can't label the photos. Install it, or use Jev under Advanced.")
     if labeler == "jev" and not has_jev_key():
@@ -148,8 +152,10 @@ def sort_all(args):
     src = load(os.path.join(DATA, "source.json"), {})
     have = os.path.exists(os.path.join(DATA, "inventory.json"))
     need_scan = not have or src.get("source") != os.path.expanduser(source) or int(src.get("limit") or 0) != limit
+    need_scan = need_scan or (src.get("mode") or "folder") != mode  # each mode's scan records different things
+    need_scan = need_scan or (photos and not os.path.exists(os.path.join(WORK, "existing-albums.json")))  # scanned before albums were read
     # Photos mode: Photos finds its own duplicates, and the last step is a dry-run plan, not a copy
-    phases = (["scan"] if need_scan else []) + (["label", "plan"] if photos else ["dupes", "label", "apply"])
+    phases = (["scan"] if need_scan else []) + (["label", "yours", "plan"] if photos else ["dupes", "label", "apply"])
     scan = [os.path.join(SCRIPTS, "scan_photos.py"), "--library", source] if photos else [os.path.join(SCRIPTS, "scan.py"), source]
 
     def body():
@@ -175,6 +181,8 @@ def sort_all(args):
             if not total or len(live_labels()) < 0.95 * total:
                 return fail(1)
             job["log"].append(f"A few files could not be labelled; they go to the catch-all folders.")
+        if photos and run_phase("yours", [os.path.join(SCRIPTS, "propose_albums.py")]):  # one Claude call, changes nothing
+            return fail(1)
         if photos:
             if run_phase("plan", [os.path.join(SCRIPTS, "apply_albums.py")]):  # dry run: changes nothing in Photos
                 return fail(1)
@@ -295,6 +303,19 @@ def pick_folder(prompt):
     return r.stdout.strip().rstrip("/") or None
 
 
+def pick_library():
+    """Native macOS picker for a Photos library. A .photoslibrary is a package (a folder macOS shows as one
+    file), so a folder picker grays it out; a file picker limited to Photos libraries can choose it."""
+    if sys.platform != "darwin":
+        return None
+    script = ('tell application (path to frontmost application as text)\n'
+              '  POSIX path of (choose file of type {"com.apple.photos.library"} '
+              'with prompt "Choose a Photos library" default location (path to pictures folder))\n'
+              'end tell')
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    return r.stdout.strip().rstrip("/") or None
+
+
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=DASH, **k)
@@ -401,12 +422,12 @@ class H(SimpleHTTPRequestHandler):
             elif p == "/api/categories":
                 cats = body["categories"]
                 keys = [c["key"] for c in cats]
-                if len(keys) != len(set(keys)) or not all(c.get("label") and c.get("kind") in ("photo", "video") for c in cats):
+                if len(keys) != len(set(keys)) or not all(c.get("label") and c.get("kind") in ("photo", "video", "any") for c in cats):
                     raise ValueError("Every folder needs a name.")
-                if not any(c["kind"] == "photo" for c in cats) or not any(c["kind"] == "video" for c in cats):
-                    raise ValueError("Keep at least one photo folder and one video folder.")
+                if not all(any(fits(c, kind) and not c.get("from_photos") for c in cats) for kind in ("photo", "video")):
+                    raise ValueError("Keep at least one folder for photos and one for videos.")
                 mode = body.get("mode") or "folder"
-                save(categories_file(mode), cats)
+                save_categories(mode, cats)
                 if mode == library_mode():
                     save(os.path.join(DATA, "categories.json"), cats)
             elif p == "/api/move":
@@ -437,6 +458,8 @@ class H(SimpleHTTPRequestHandler):
                 else:
                     raise ValueError("Sort first, then the folders can be opened.")
             elif p == "/api/pick":
+                if body.get("kind") == "library":
+                    return self.send_json({"path": pick_library()})
                 return self.send_json({"path": pick_folder(body.get("prompt") or "Choose the folder with your photos")})
             else:
                 return self.send_json({"error": "not found"}, 404)

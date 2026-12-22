@@ -1,15 +1,18 @@
 """Write side of the Photos albums mode: the only module that changes anything in Photos.
 
 It does exactly these things, through Photos' own scripting (photoscript), and nothing else:
-  1. find or create one top-level folder (for example "Photo Sorter")
-  2. find or create an album inside that folder
-  3. add existing library items to such an album
-It never removes items from an album, deletes albums, folders or photos, imports, edits metadata
-or downloads from iCloud. tests/test_photos_gateway.py reads this file and fails if it calls
+  1. find or create a top-level folder (for example "Trips")
+  2. find or create an album at the top level or inside such a folder
+  3. list an album's items, and add existing library items to an album
+  4. rename an album, only when its current name is the one expected
+  5. check which folder an album sits in, and whether Photos is open
+It never removes items from an album, deletes or moves albums, folders or photos, imports, edits
+metadata or downloads from iCloud. tests/test_safety.py reads this file and fails if it calls
 anything outside that list.
 
-Photos' scripting always works on the library Photos last opened, so apply_albums.py checks that
-it is the planned library before calling add().
+Albums are named by Photos' album uuid (the one osxphotos reports), so an album keeps its identity
+when you rename it or drag it into a folder. Photos' scripting always works on the library Photos
+last opened, so apply_albums.py checks that it is the planned library before any change.
 """
 from __future__ import annotations
 
@@ -19,6 +22,20 @@ from photos_library import PhotoUUID, last_opened_library_path
 
 BATCH = 10  # items per add call, as osxphotos does
 PHOTO_ID_SUFFIX = "/L0/001"  # Photos' scripting id for a media item is "<uuid>/L0/001"
+ALBUM_ID_SUFFIX = "/L0/040"  # ... and for an album "<uuid>/L0/040"
+
+# Makes an album inside a folder. photoscript's own way (a script compiled at run time, inside a
+# retry loop) puts the album at the top level when the folder was made moments before, in Photos 11
+# (macOS 26); this plain form lands inside (tests/manual/probe_album_folders.py, steps J1-J4).
+# Names arrive as parameters, never pasted into the script text.
+MAKE_ALBUM_IN_FOLDER = """
+on makeAlbumInFolder(albumName, folderID)
+    tell application "Photos"
+        set theFolder to folder id folderID
+        return id of (make new album named albumName at theFolder)
+    end tell
+end makeAlbumInFolder
+"""
 
 
 class PhotosGateway(Protocol):
@@ -26,25 +43,43 @@ class PhotosGateway(Protocol):
     def photo_exists(self, uuid: PhotoUUID) -> bool: ...
     def folder_exists(self, folder: str) -> bool: ...
     def ensure_folder(self, folder: str) -> None: ...
-    def album_members(self, folder: str, album: str) -> set[PhotoUUID]: ...
-    def add(self, folder: str, album: str, uuids: list[PhotoUUID]) -> int: ...
+    def find_album(self, folder: str | None, name: str) -> str | None: ...
+    def create_album(self, folder: str | None, name: str) -> str: ...
+    def album_in_folder(self, album: str, folder: str) -> bool: ...
+    def album_exists(self, album: str) -> bool: ...
+    def album_name(self, album: str) -> str: ...
+    def album_members(self, album: str) -> set[PhotoUUID]: ...
+    def add(self, album: str, uuids: list[PhotoUUID]) -> int: ...
+    def rename_album(self, album: str, old: str, new: str) -> None: ...
 
 
-def _to_uuid(media_id: str) -> PhotoUUID:
-    return PhotoUUID(media_id.split("/", 1)[0])
+class NameChanged(Exception):
+    """An album no longer has the name the plan expected, so it wasn't renamed."""
+
+
+class PhotosNotOpen(Exception):
+    """Photos isn't running. Started by a script, a big library can take longer to load than Photos'
+    scripting waits, which ends in a confusing "User canceled (-128)"; so the person opens it first."""
+
+
+def _to_uuid(media_id: str) -> str:
+    return media_id.split("/", 1)[0]
 
 
 class PhotoScriptGateway:
-    """The real gateway. Creating it starts Photos if it isn't running and waits until it is ready."""
+    """The real gateway. Photos must already be open (PhotosNotOpen otherwise)."""
 
     def __init__(self):
         import photoscript
         from osxphotos.photosalbum import get_unicode_variants
+        from applescript import AppleScript
         from photoscript.script_loader import run_script
         self._run = run_script
+        self._make_in_folder = AppleScript(MAKE_ALBUM_IN_FOLDER)
         self._variants = get_unicode_variants  # "é" can be stored two ways; match either, never make a twin
+        if not self._run("photosLibraryIsRunning"):
+            raise PhotosNotOpen("Photos isn't open. Open Photos, wait until your photos show, then run this again.")
         self._library = photoscript.PhotosLibrary()
-        self._albums = {}
 
     def last_opened_library(self) -> str | None:
         return last_opened_library_path()
@@ -66,34 +101,50 @@ class PhotoScriptGateway:
         if self._folder(folder) is None:
             self._library.create_folder(folder)
 
-    def _album(self, folder: str, album: str, create: bool):
-        if (folder, album) in self._albums:
-            return self._albums[(folder, album)]
-        parent = self._folder(folder)
-        if parent is None:
-            raise RuntimeError(f'The folder "{folder}" is missing in Photos.')
-        found = None
-        for variant in self._variants(album):
-            found = parent.album(variant)
+    def find_album(self, folder: str | None, name: str) -> str | None:
+        parent = self._folder(folder) if folder else None
+        if folder and parent is None:
+            return None
+        for variant in self._variants(name):
+            found = parent.album(variant) if parent else self._library.album(variant, top_level=True)
             if found is not None:
-                break
-        if found is None and create:
-            found = parent.create_album(album)
-        if found is not None:
-            self._albums[(folder, album)] = found
-        return found
+                return _to_uuid(found.id)
+        return None
 
-    def album_members(self, folder: str, album: str) -> set[PhotoUUID]:
-        found = self._album(folder, album, create=False)
-        if found is None:
-            return set()
-        return {_to_uuid(i) for i in self._run("albumPhotes", found.id)}
+    def create_album(self, folder: str | None, name: str) -> str:
+        parent = self._folder(folder) if folder else None
+        if folder and parent is None:
+            raise RuntimeError(f'The folder "{folder}" is missing in Photos.')
+        if parent is None:
+            return _to_uuid(self._library.create_album(name).id)
+        return _to_uuid(str(self._make_in_folder.call("makeAlbumInFolder", name, parent.id)))
 
-    def add(self, folder: str, album: str, uuids: list[PhotoUUID]) -> int:
+    def album_in_folder(self, album: str, folder: str) -> bool:
+        """Whether the album sits directly inside this top-level folder. Photos 11 (macOS 26) was seen
+        making albums at the top level when asked to make them inside a folder."""
+        parent, home = self._run("albumParent", album + ALBUM_ID_SUFFIX), self._folder(folder)
+        return bool(parent) and home is not None and _to_uuid(str(parent)) == home.uuid
+
+    def album_exists(self, album: str) -> bool:
+        return bool(self._run("albumExists", album + ALBUM_ID_SUFFIX))
+
+    def album_name(self, album: str) -> str:
+        return self._run("albumName", album + ALBUM_ID_SUFFIX) or ""
+
+    def album_members(self, album: str) -> set[PhotoUUID]:
+        return {PhotoUUID(_to_uuid(i)) for i in self._run("albumPhotes", album + ALBUM_ID_SUFFIX)}
+
+    def add(self, album: str, uuids: list[PhotoUUID]) -> int:
         if not uuids:
             return 0
         if len(uuids) > BATCH:
             raise ValueError(f"add() takes at most {BATCH} items at a time, got {len(uuids)}")
-        target = self._album(folder, album, create=True)
-        added = self._run("albumAdd", target.id, [u + PHOTO_ID_SUFFIX for u in uuids])
+        added = self._run("albumAdd", album + ALBUM_ID_SUFFIX, [u + PHOTO_ID_SUFFIX for u in uuids])
         return len(added)
+
+    def rename_album(self, album: str, old: str, new: str) -> None:
+        current = self.album_name(album)
+        if current != old:
+            raise NameChanged(f'The album "{current}" was expected to be named "{old}"; it was not renamed.')
+        if self._run("albumSetName", album + ALBUM_ID_SUFFIX, new) != new:
+            raise RuntimeError(f'Photos did not rename "{old}" to "{new}".')

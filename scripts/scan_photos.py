@@ -14,8 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(__file__))
 import thumbs
-from common import DATA, save
-from photos_library import LibraryNotFound, Skip, captions_available, items, open_library, system_library_path
+from album_layout import TripItem, group_trips
+from common import DATA, WORK, save
+from photos_library import LibraryNotFound, Skip, captions_available, existing_albums, items, open_library, system_library_path
 from photos_rules import hints
 
 ap = argparse.ArgumentParser()
@@ -39,6 +40,8 @@ for f in items(db, with_caption):
     else:
         found.append(f)
 total = len(found)
+# Trips come from the whole library, so a sample scan still sees each trip whole
+trips, trip_of = group_trips([TripItem(f.uuid, f.taken, f.place) for f in found if f.trip and f.taken is not None])
 if args.limit and args.limit < len(found):
     found = random.Random(0).sample(found, args.limit)
 found.sort(key=lambda f: (f.taken or 0, f.uuid))
@@ -56,9 +59,12 @@ def record(i, f):
         "photos": {"selfie": f.selfie, "screenshot": f.screenshot, "screen_recording": f.screen_recording,
                    "pets": list(f.pets), "document_types": list(f.document_types),
                    "id_document_types": list(f.id_document_types), "labels": list(f.labels),
-                   "caption": f.caption, "persons": len(f.persons)},
+                   "caption": f.caption, "persons": len(f.persons), "holidays": list(f.holidays),
+                   "events": list(f.events), "activities": list(f.activities), "favorite": f.favorite, "score": f.score},
         "hints": hints(f),
     }
+    if f.uuid in trip_of:
+        rec["trip"] = trip_of[f.uuid]
     try:
         thumbs.from_image(i, f.preview)
         rec["phash"] = thumbs.finish(i)
@@ -79,8 +85,12 @@ save(os.path.join(DATA, "inventory.json"), recs)
 save(os.path.join(DATA, "source.json"), {"source": db.library_path, "limit": args.limit, "mode": "photos"})
 save(os.path.join(DATA, "photos-source.json"), {
     "version": 1, "library": db.library_path, "items": total, "scanned": len(recs),
-    "skipped": {s.value: skipped[s.value] for s in Skip}, "captions_available": with_caption})
+    "skipped": {s.value: skipped[s.value] for s in Skip}, "captions_available": with_caption,
+    "trips": [t.asdict() for t in trips]})
+mine = existing_albums(db)
+save(os.path.join(WORK, "existing-albums.json"), mine)
 bad = [r["name"] for r in recs if "error" in r]
 print(f"Done: {len(recs)} items ({sum(r['kind'] == 'video' for r in recs)} videos) from {db.library_path}. "
       f"Left out: {skipped['hidden']} hidden, {skipped['shared']} shared, {skipped['no_preview']} without a preview on this Mac"
       + (f". {len(bad)} unreadable: {bad[:5]}" if bad else ""))
+print(f"Photos' trips: {len(trips)}. Your albums: {len(mine['albums'])} in {len(mine['folders'])} folders.")

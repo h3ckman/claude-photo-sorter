@@ -1,0 +1,9 @@
+{
+ "version": 1,
+ "library": "/Users/you/Pictures/Photos Library.photoslibrary",
+ "folders": [["Family"], ["Family", "Old"]],
+ "albums": [
+  {"uuid": "0F5F1A8E-27D1-4C37-8C3C-2E8C2B0C4E11", "title": "Disney 2019", "folder": [], "count": 1, "start": 1570000000, "end": 1570000000,
+   "members": ["6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"]}
+ ]
+}

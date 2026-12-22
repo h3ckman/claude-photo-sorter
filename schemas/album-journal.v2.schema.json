@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "album-journal.v2.schema.json",
+  "title": "Album journal line",
+  "description": "One line of work/album-journal.jsonl: an append-only record of everything apply_albums.py did in Photos. Version 1 lines (one folder for everything) are still read.",
+  "type": "object",
+  "required": ["version", "time", "event", "library"],
+  "properties": {
+    "version": {"const": 2},
+    "time": {"type": "string", "format": "date-time"},
+    "event": {"enum": ["started", "folder_created", "album_created", "added", "renamed", "rename_undone", "finished", "error"]},
+    "library": {"type": "string"},
+    "folder": {"type": ["string", "null"], "description": "folder_created: the folder; album_created: the folder it was made in, null for the top level"},
+    "album": {"type": "string", "description": "Album name"},
+    "album_uuid": {"type": "string"},
+    "uuids": {"type": "array", "items": {"type": "string"}},
+    "added": {"type": "integer", "minimum": 0},
+    "old_name": {"type": "string"},
+    "new_name": {"type": "string"},
+    "message": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"event": {"const": "folder_created"}}}, "then": {"required": ["folder"]}},
+    {"if": {"properties": {"event": {"const": "album_created"}}}, "then": {"required": ["folder", "album", "album_uuid"]}},
+    {"if": {"properties": {"event": {"const": "added"}}}, "then": {"required": ["album", "album_uuid", "uuids", "added"]}},
+    {"if": {"properties": {"event": {"enum": ["renamed", "rename_undone"]}}}, "then": {"required": ["album_uuid", "old_name", "new_name"]}},
+    {"if": {"properties": {"event": {"const": "error"}}}, "then": {"required": ["message"]}}
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,6 @@
+{"version": 2, "time": "2026-12-20T15:04:05+00:00", "event": "started", "library": "/Users/you/Pictures/Photos Library.photoslibrary"}
+{"version": 2, "time": "2026-12-20T15:04:06+00:00", "event": "folder_created", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "folder": "Celebrations"}
+{"version": 2, "time": "2026-12-20T15:04:07+00:00", "event": "album_created", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "folder": "Celebrations", "album": "Birthdays", "album_uuid": "5A1B0C2D-3E4F-4A5B-8C6D-7E8F9A0B1C2D"}
+{"version": 2, "time": "2026-12-20T15:04:09+00:00", "event": "added", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "album": "Birthdays", "album_uuid": "5A1B0C2D-3E4F-4A5B-8C6D-7E8F9A0B1C2D", "uuids": ["6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"], "added": 1}
+{"version": 2, "time": "2026-12-20T15:04:10+00:00", "event": "renamed", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "album_uuid": "0F5F1A8E-27D1-4C37-8C3C-2E8C2B0C4E11", "old_name": "Disney 2019", "new_name": "2019-10 Disney World"}
+{"version": 2, "time": "2026-12-20T15:04:11+00:00", "event": "finished", "library": "/Users/you/Pictures/Photos Library.photoslibrary", "added": 1}

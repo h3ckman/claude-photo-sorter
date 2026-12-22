@@ -12,12 +12,13 @@ import glob, json, os, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import DATA, LABELS, WORK, categories, load, save
+from common import DATA, LABELS, WORK, categories, claude_effort, claude_env, load, record_usage, save, setting
 from photos_rules import rule_labels
 
 SHEETS_PER_BATCH = 3
 WORKERS = int(os.environ.get("CLAUDE_WORKERS", 4))
-MODEL = os.environ.get("CLAUDE_MODEL", "sonnet")
+MODEL = setting("CLAUDE_MODEL", "sonnet")  # e.g. CLAUDE_MODEL=claude-sonnet-5 in .env for a Foundry deployment
+EFFORT = claude_effort()  # SORTER_EFFORT in .env, default low
 
 claude = shutil.which("claude")
 if not claude:
@@ -37,7 +38,9 @@ if not jpgs or any(not os.path.exists(j[:-4] + ".json") for j in jpgs):  # none 
     subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "sheets.py")], check=True)
 sheets = sorted(glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")))
 
-folders = "\n".join(f"- {c['key']} ({c['kind']}): {c['rule']}" for c in cats)
+TAKES = {"photo": "photos only", "video": "videos only", "any": "photos and videos"}
+folders = "\n".join(f"- {c['key']} ({TAKES[c['kind']]}{', in ' + c['folder'] if c.get('folder') else ''}): {c['rule']}"
+                    for c in cats if not c.get("from_photos"))  # trips come from Photos' own data
 batches = [sheets[i:i + SHEETS_PER_BATCH] for i in range(0, len(sheets), SHEETS_PER_BATCH)]
 if "--only" in sys.argv:
     batches = batches[:int(sys.argv[sys.argv.index("--only") + 1])]
@@ -47,19 +50,26 @@ def ids_in(batch):
     return [str(i) for sheet in batch for i in load(sheet[:-4] + ".json")]
 
 
+def tokens(res):
+    """Every token the call used, as Claude Code reports it (input, cache reads and writes, output)."""
+    u = res.get("usage") or {}
+    return sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+
+
 def run(n, batch):
     out = os.path.join(LABELS, f"claude_{n:02d}.json")
     want = ids_in(batch)
     if os.path.exists(out) and set(want) <= set(load(out, {})):
-        return n, len(want), 0.0, "cached"
+        return n, len(want), 0.0, 0, "cached"
     notes = [sheet[:-4] + ".txt" for sheet in batch if os.path.exists(sheet[:-4] + ".txt")]
     prompt = (
-        "You sort a camera roll into folders. These are the folders, as key (kind): what goes in it\n"
+        "You sort a camera roll into folders. These are the folders, as key (what it takes): what goes in it\n"
         f"{folders}\n\n"
         "Use the Read tool to look at each of these contact sheet images:\n" + "\n".join(batch) + "\n\n"
         "Each sheet shows up to 30 square previews, each tagged in yellow with a number (its id). "
-        "A tag with VIDEO is a video and must get a (video) folder. Every other tile is a photo and must get a "
-        "(photo) folder. PNG usually means a screenshot. Give every id you see exactly one folder key from the list.\n\n"
+        "A tag with VIDEO is a video and must get a folder that takes videos. Every other tile is a photo and must get "
+        "a folder that takes photos. PNG usually means a screenshot. Give every id you see exactly one folder key from "
+        "the list. When more than one folder fits, pick the one listed first.\n\n"
         + (("Also read these notes from the Photos app about some of the ids (its own caption and labels). "
             "They are hints; trust what you see in the preview when they disagree:\n" + "\n".join(notes) + "\n\n")
            if notes else "")
@@ -69,9 +79,9 @@ def run(n, batch):
         if attempt:
             time.sleep(8 * attempt)
         try:
-            r = subprocess.run([claude, "-p", prompt, "--model", MODEL, "--allowedTools", "Read", "--strict-mcp-config",
+            r = subprocess.run([claude, "-p", prompt, "--model", MODEL, "--effort", EFFORT, "--tools", "Read", "--allowedTools", "Read", "--disable-slash-commands", "--strict-mcp-config",
                                 "--setting-sources", "project", "--no-session-persistence", "--output-format", "json"],
-                               cwd=WORK, capture_output=True, text=True, timeout=900)
+                               cwd=WORK, capture_output=True, text=True, timeout=900, env=claude_env())
         except subprocess.TimeoutExpired:
             why = "took longer than 15 minutes"
             continue
@@ -87,7 +97,7 @@ def run(n, batch):
             labels = {}
         if len(labels) >= 0.9 * len(want):
             save(out, labels)
-            return n, len(labels), res.get("total_cost_usd", 0) or 0, f"{time.time() - t0:.0f}s" + (f", try {attempt + 1}" if attempt else "")
+            return n, len(labels), res.get("total_cost_usd", 0) or 0, tokens(res), f"{time.time() - t0:.0f}s" + (f", try {attempt + 1}" if attempt else "")
         why = " ".join(text.split())[:160] or (r.stderr or "").strip()[:160] or "empty answer"
         with open(os.path.join(WORK, f"claude_failed_{n:02d}.txt"), "w") as f:  # keep the raw answer for debugging
             f.write(r.stdout or r.stderr or "")
@@ -95,15 +105,19 @@ def run(n, batch):
     raise RuntimeError(f"batch {n + 1} failed after 4 tries: {why}")
 
 
-print(f"Claude is labelling {len(inv)} files in {len(batches)} batches ({WORKERS} at a time, model {MODEL})...", flush=True)
-t0, done, cost, failed = time.time(), 0, 0.0, []
+print(f"Claude is labelling {len(inv)} files in {len(batches)} batches ({WORKERS} at a time, model {MODEL}, effort {EFFORT})...", flush=True)
+t0, done, cost, used, failed = time.time(), 0, 0.0, 0, []
+calls, called_files = 0, 0  # batches that really asked Claude (not already labelled)
 with ThreadPoolExecutor(WORKERS) as ex:
     futs = [ex.submit(run, n, b) for n, b in enumerate(batches)]
     for f in as_completed(futs):
         try:
-            n, k, c, how = f.result()
+            n, k, c, t, how = f.result()
             done += 1
             cost += c
+            used += t
+            if how != "cached":
+                calls, called_files = calls + 1, called_files + k
             print(f"PROGRESS {done} {len(batches)}", flush=True)
             print(f"  batch {done}/{len(batches)} done: {k} files ({how})", flush=True)
         except Exception as e:
@@ -116,4 +130,7 @@ for f in glob.glob(os.path.join(LABELS, "*.json")):
 missing = len(inv) - len(labelled & {str(r["id"]) for r in inv})
 print(f"Done in {time.time() - t0:.0f}s: {len(inv) - missing} labelled, {missing} missing"
       + (f", {len(failed)} batches failed (run again to retry)" if failed else ""), flush=True)
+if used:  # so a sample run can tell what the whole library would use
+    record_usage("label_claude", MODEL, EFFORT, calls, called_files, used, cost, time.time() - t0)
+    print(f"Claude usage: {used:,} tokens in {calls} batches, {called_files} files (Claude Code's own estimate: ${cost:.2f}), model {MODEL}, effort {EFFORT}", flush=True)
 sys.exit(1 if failed else 0)

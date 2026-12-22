@@ -132,8 +132,10 @@ function card(c) {
   Object.assign(c, { el: e, badge: e.querySelector(".mx-count"), slots: [...e.querySelectorAll(".slot")], queued: 0, landed: [] });
   return e;
 }
+const takes = (c, kind) => c.kind === kind || c.kind === "any";  // "any": photos and videos share the album
+const CAT_FIELDS = ["key", "kind", "label", "emoji", "rule", "folder", "dated", "view", "from_photos", "other", "best_of"];
 function buildCards() {
-  $("photos").replaceChildren(...cats.filter(c => c.kind === "photo").map(card));
+  $("photos").replaceChildren(...cats.filter(c => c.kind !== "video" && !c.from_photos).map(card));
   $("videos").replaceChildren(...cats.filter(c => c.kind === "video").map(card), card(catBy._dupes));
   Object.assign(stats, { photos: 0, videos: 0, dupes: 0, saved: 0 });
   released = landed = 0;
@@ -220,7 +222,7 @@ function fillStatic() {  // results without animation
   buildCards();
   tiles.forEach(t => { t.alive = false; t.el.style.opacity = 0; });
   items.forEach(it => { flown.add(it.id); released++; land(it, targetOf(it), false); });
-  cats.concat(catBy._dupes).forEach(c => {
+  cats.concat(catBy._dupes).filter(c => c.landed).forEach(c => {  // trips have no card: Photos' data fills them
     const recent = c.landed.slice(-c.slots.length).reverse();
     c.slots.forEach((s, i) => s.replaceChildren(...(recent[i] ? [miniImg(recent[i])] : [])));
   });
@@ -313,7 +315,7 @@ function phaseEstimates(files, bytes, scan = true, photos = false) {
   };
 }
 const NAMES = { scan: "Looking at every file", dupes: "Finding duplicates", label: "Claude is sorting your photos", apply: "Building your folders",
-  plan: "Planning your albums", albums: "Adding to albums in Photos" };
+  yours: "Claude is looking at your own albums", plan: "Planning your albums", albums: "Adding to albums in Photos" };
 function overallProgress() {
   const j = S.job || {}; if (!j.phases || !j.phases.length) return 0;
   const est = runEstimates(), total = j.phases.reduce((s, p) => s + est[p], 0) || 1;
@@ -374,9 +376,10 @@ function setupCard() {
     else box.append(pathBox("source", "/Users/you/Pictures/Camera roll"));
     if (mac && pick.typing !== "library") box.append(el("div", { class: "acts photos-src" },
       el("button", { class: "mx-btn big-btn", onclick: () => chooseLibrary(null) }, icon("images"), "Use my Photos library"),
-      el("button", { class: "linkish", onclick: () => { pick.typing = "library"; renderPanel(); } }, "or another library"),
+      el("button", { class: "linkish", onclick: pickLibrary }, "or another library"),
       el("p", { class: "meta" }, "Sorts into albums that iCloud syncs. Your photos aren't changed, moved or exported.")));
-    if (S.source && S.source !== pick.source) box.append(el("button", { class: "linkish recent", onclick: () => choose("source", S.source) }, `Last time: ${tilde(S.source)}`));
+    if (S.source && S.source !== pick.source) box.append(el("button", { class: "linkish recent", onclick: () => S.source.endsWith(".photoslibrary") ? chooseLibrary(S.source) : choose("source", S.source) },
+      `Last time: ${tilde(S.source)}`));
     return box;
   }
   const pk = pick.peek;
@@ -393,8 +396,8 @@ function setupCard() {
   // 2. where to save
   if (lib) {
     box.append(el("div", { class: "q done" }, el("span", { class: "n" }, icon("check")), el("div", {},
-      el("h3", {}, "Albums go into"), el("div", { class: "picked" }, icon("folder"), el("span", {}, "Photo Sorter (a folder in Photos)")),
-      el("p", { class: "meta" }, "You see the albums before anything is added. Nothing in Photos changes until you press Create albums."))));
+      el("h3", {}, "Albums go into"), el("div", { class: "picked" }, icon("folder"), el("span", {}, "Folders at the top of Photos: Trips, Everyday, Celebrations…")),
+      el("p", { class: "meta" }, "Claude also suggests which of your own albums fit in. You see every album and rename before anything happens. Nothing in Photos changes until you press Create albums."))));
   } else if (!pick.dest) {
     box.append(el("div", { class: "q" }, el("span", { class: "n" }, "2"), el("div", {},
       el("h2", {}, "Where should the sorted copies go?"),
@@ -427,7 +430,8 @@ function setupCard() {
 }
 
 function advancedBox(files) {
-  const chips = kind => cats.filter(c => c.kind === kind).map(c => el("span", { class: "fchip" }, `${c.emoji || "📁"} ${c.label}`,
+  const lib = photosMode();
+  const chips = kind => cats.filter(c => kind === "video" ? c.kind === "video" : c.kind !== "video" && !c.from_photos).map(c => el("span", { class: "fchip" }, `${c.emoji || "📁"} ${c.label}`,
     el("button", { "aria-label": `Remove ${c.label}`, onclick: () => saveCats(cats.filter(x => x !== c)) }, icon("x"))));
   const adder = kind => {
     const box = el("span", { class: "fchip add" });
@@ -436,10 +440,11 @@ function advancedBox(files) {
       const rule = el("input", { placeholder: "What goes in it", "aria-label": "What goes in it" });
       const add = () => {
         const label = name.value.trim(); if (!label) return name.focus();
-        let key = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "folder", i = 2;
-        while (catBy[key]) key = key.replace(/-\d+$/, "") + "-" + i++;
-        const at = cats.map(c => c.kind).lastIndexOf(kind);  // keep the catch-all folder last
-        const next = cats.slice(); next.splice(Math.max(0, at), 0, { key, kind, label, emoji: kind === "photo" ? "📁" : "🎬", rule: rule.value.trim() || label });
+        let key = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "folder", i = 2;
+        while (catBy[key]) key = key.replace(/_\d+$/, "") + "_" + i++;
+        const k = lib && kind === "photo" ? "any" : kind;  // Photos mode: new albums take photos and videos
+        const at = cats.map(c => takes(c, kind) && !c.from_photos).lastIndexOf(true);  // keep the catch-all folder last
+        const next = cats.slice(); next.splice(Math.max(0, at), 0, { key, kind: k, label, emoji: kind === "photo" ? "📁" : "🎬", rule: rule.value.trim() || label });
         saveCats(next);
       };
       [name, rule].forEach(i => i.onkeydown = e => { if (e.key === "Enter") add(); if (e.key === "Escape") renderPanel(); });
@@ -452,9 +457,10 @@ function advancedBox(files) {
     el("input", { type: "radio", name: "labeler", checked: pick.labeler === k, onchange: () => { pick.labeler = k; renderPanel(); } }),
     el("span", {}, el("b", {}, title, extra || ""), el("small", {}, text)));
   return el("div", { class: "adv" },
-    el("h4", {}, "Photo folders"), el("div", { class: "fchips" }, chips("photo"), adder("photo")),
-    el("h4", {}, "Video folders"), el("div", { class: "fchips" }, chips("video"), adder("video")),
-    el("p", { class: "meta" }, "The last folder of each kind catches everything that fits nowhere else."),
+    el("h4", {}, lib ? "Albums" : "Photo folders"), el("div", { class: "fchips" }, chips("photo"), adder("photo")),
+    lib ? null : el("h4", {}, "Video folders"), lib ? null : el("div", { class: "fchips" }, chips("video"), adder("video")),
+    el("p", { class: "meta" }, lib ? "Videos go in the same albums as photos. Everyday catches everything that fits nowhere else, one album per year."
+      : "The last folder of each kind catches everything that fits nowhere else."),
     el("h4", {}, "Who looks at the photos"),
     lab("claude", "Claude", "Uses your Claude plan. No key needed."),
     lab("jev", "Jev by TypeSafe ", S.jev_key ? `Fast image model, billed per file: about ${fmt(files * TOKENS_PER_FILE)} tokens.` : "Needs JEV_KEY=your-key in a .env file in this folder.",
@@ -463,11 +469,17 @@ function advancedBox(files) {
 }
 
 async function saveCats(next) {
-  try { S = await api("/api/categories", { mode: photosMode() ? "photos" : "folder", categories: next.map(({ key, kind, label, emoji, rule }) => ({ key, kind, label, emoji, rule })) }); }
+  try { S = await api("/api/categories", { mode: photosMode() ? "photos" : "folder", categories: next.map(c => Object.fromEntries(CAT_FIELDS.filter(f => c[f] !== undefined).map(f => [f, c[f]]))) }); }
   catch (e) { return; }
   catsMode = null; renderPanel();
 }
 
+async function pickLibrary() {  // a .photoslibrary is a package: folder pickers gray it out, so this one picks libraries
+  try {
+    const r = await api("/api/pick", { kind: "library" });
+    if (r.path) await chooseLibrary(r.path);
+  } catch (e) { pick.typing = "library"; renderPanel(); }  // no picker (e.g. blocked): type the path instead
+}
 async function pickFolder(key) {
   const prompt = key === "source" ? "Choose the folder with your photos" : "Choose where to save the sorted folders";
   try {
@@ -598,7 +610,7 @@ function runCard() {
     const idx = j.phases.indexOf(p), cur = j.phases.indexOf(j.phase);
     const state = j.phase === "done" || idx < cur ? "ok" : p === j.phase ? (failed ? "bad" : "now") : "";
     return el("li", { class: state }, state === "ok" ? icon("check") : el("i", {}),
-      { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders", plan: "Albums plan", albums: "Albums" }[p]);
+      { scan: "Scan", dupes: "Duplicates", label: "Label", apply: "Folders", yours: "Your albums", plan: "Albums plan", albums: "Albums" }[p]);
   });
   const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
   return el("div", { class: "run" },
@@ -619,15 +631,31 @@ function paintTimer() {
 
 /* ---------- Photos mode: review the plan, then create the albums ---------- */
 let albumsMonitor;
+function albumGroups(albums) {  // albums by their folder in Photos, top-level albums last
+  const groups = [...new Set(albums.map(a => a.folder || ""))].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+  return groups.map(g => el("details", { class: "album-group", open: groups.length <= 4 },
+    el("summary", {}, el("b", {}, g || "Top level"), el("span", { class: "num" },
+      `${fmt(albums.filter(a => (a.folder || "") === g).length)} albums · ${fmt(albums.filter(a => (a.folder || "") === g).reduce((n, a) => n + a.count, 0))}`)),
+    el("ul", { class: "album-list" }, albums.filter(a => (a.folder || "") === g).map(a => el("li", {},
+      el("span", {}, (catBy[a.key] || {}).emoji || (a.key === "best_of" ? "⭐" : "📁"), " ", a.name,
+        a.status === "existing" ? el("small", { class: "tag" }, " yours") : null),
+      el("b", {}, fmt(a.count)))))));
+}
 function albumsCard() {
   const plan = S.plan, j = S.job || {};
   if (!plan) return el("div", { class: "run" }, el("p", { class: "meta" }, "No album plan yet. Press New sort to start."));
   const albums = plan.albums.filter(a => a.count);
-  const total = albums.reduce((n, a) => n + a.count, 0), d = plan.decided_by, sk = plan.skipped;
-  const where = `Photos › ${plan.folder}`;
+  const total = albums.filter(a => a.key !== "best_of").reduce((n, a) => n + a.count, 0), d = plan.decided_by, sk = plan.skipped;
+  const drags = plan.drags.length ? el("div", {}, el("p", { class: "meta" }, "Drag these albums into their folders in Photos (Photos can't move albums for us):"),
+    el("ul", { class: "album-list pairs" }, plan.drags.map(x => el("li", {}, el("span", {}, `“${x.name}”`), el("b", {}, `→ ${x.to}`))))) : null;
   if (S.albums) return el("div", { class: "run albums" },
-    el("div", { class: "run-h" }, el("b", {}, icon("check"), ` ${fmt(albums.length)} albums are in ${where}`)),
-    el("p", { class: "meta" }, "iCloud Photos syncs them to your other devices. To undo, delete that folder in Photos: the albums go, your photos stay."),
+    el("div", { class: "run-h" }, el("b", {}, icon("check"), ` ${fmt(albums.length)} albums are in Photos`)),
+    el("p", { class: "meta" }, "iCloud Photos syncs them to your other devices."),
+    drags,
+    el("details", { class: "album-group" }, el("summary", {}, el("b", {}, "How to undo")),
+      el("p", { class: "meta" }, "Renamed albums: run apply_albums.py --undo-renames to put the old names back. "
+        + "To remove what the sorter made, delete these in Photos (the albums go, your photos stay):"),
+      el("ul", { class: "album-list" }, (S.albums.created || []).map(n => el("li", {}, el("span", {}, n))))),
     el("button", { class: "mx-btn small solid", onclick: () => api("/api/open", {}).catch(() => {}) }, icon("images"), "Open Photos"));
   if (j.step === "albums" && j.running) {
     const pct = j.total ? Math.round(j.done / j.total * 100) : 0;
@@ -638,22 +666,30 @@ function albumsCard() {
   }
   const failed = j.step === "albums" && !j.running && j.code;
   const reason = failed ? (j.log || []).filter(l => l.startsWith("Stopped")).pop() : null;  // apply_albums.py says why
+  const newFolders = plan.folders.filter(f => f.status === "new").map(f => f.name);
   return el("div", { class: "run albums" },
     el("div", { class: "run-h" }, el("b", {}, failed ? "Adding to albums stopped" : `Ready: ${fmt(total)} items into ${fmt(albums.length)} albums`)),
     failed && reason ? el("p", { class: "meta stop" }, reason) : null,
     failed && !reason ? el("pre", { class: "log" }, (j.log || []).slice(-6).join("\n")) : null,
-    el("ul", { class: "album-list" }, albums.map(a => el("li", {}, el("span", {}, (catBy[a.key] || {}).emoji || "📁", " ", a.name), el("b", {}, fmt(a.count))))),
+    plan.trial ? el("p", { class: "meta" }, "This is a sample, so small albums aren't folded into Other yet.") : null,
+    ...albumGroups(albums),
+    plan.merged.length ? el("p", { class: "meta" }, "Folded into Other: " + plan.merged.map(m => `${m.from} (${fmt(m.count)})`).join(" · ")) : null,
+    plan.renames.length ? el("div", {}, el("p", { class: "meta" }, `Renames ${fmt(plan.renames.length)} of your albums so they join the layout:`),
+      el("ul", { class: "album-list pairs" }, plan.renames.map(r => el("li", {}, el("span", {}, `“${r.old_name}”`), el("b", {}, `→ “${r.new_name}”`))))) : null,
+    drags,
     (plan.left_to_photos || []).some(x => x.count) ? el("p", { class: "meta" }, "Already in Photos' own views, so no album: "
       + plan.left_to_photos.filter(x => x.count).map(x => `${x.view} ${fmt(x.count)}`).join(" · ")) : null,
     el("p", { class: "meta" }, `Sorted by Photos ${fmt(d.photos)} · by Claude ${fmt(d.claude)}` + (d.by_hand ? ` · by you ${fmt(d.by_hand)}` : "")
-      + (d.catch_all ? ` · unlabelled ${fmt(d.catch_all)}` : "")),
+      + (d.catch_all ? ` · unlabelled ${fmt(d.catch_all)}` : "") + (d.in_your_albums ? ` · already in your albums ${fmt(d.in_your_albums)}` : "")),
     sk.hidden + sk.shared + sk.no_preview ? el("p", { class: "meta" },
       `Left out: ${fmt(sk.hidden)} hidden, ${fmt(sk.shared)} shared, ${fmt(sk.no_preview)} without a preview on this Mac.`) : null,
+    newFolders.length ? el("p", { class: "meta" }, `New folders in Photos: ${newFolders.join(", ")}.`) : null,
     el("p", { class: "meta" }, "Click a folder card to check it, and move anything that's wrong, before you create the albums."),
     el("button", { class: "mx-btn solid", onclick: confirmAlbums }, icon("images"), failed ? "Try again" : "Create albums in Photos"));
 }
 function confirmAlbums() {
   const plan = S.plan;
+  const n = plan.albums.filter(a => a.count).length, yours = plan.albums.filter(a => a.count && a.status === "existing").length;
   const go = async () => {
     closeAll();
     try { S = await api("/api/albums", {}); } catch (e) { return; }
@@ -664,10 +700,11 @@ function confirmAlbums() {
       el("div", { class: "fb-head" }, el("h2", {}, "Create albums in Photos?"), el("button", { class: "mx-icon", onclick: closeAll, "aria-label": "Close" }, icon("x"))),
       el("div", { class: "pc-list" }, el("div", { class: "pc-choice" },
         el("div", {},
-          el("b", {}, `Adds items to albums in a "${plan.folder}" folder`),
-          el("p", {}, `In ${plan.library.split("/").pop()}. Nothing is removed, moved, edited or deleted, and your photos stay exactly as they are. `
-            + "Albums sync with iCloud Photos. To undo, delete the folder in Photos."),
-          el("p", {}, "Before adding anything it checks that Photos has this library open. macOS may ask once to let the sorter control Photos.")),
+          el("b", {}, `Fills ${fmt(n)} albums` + (yours ? `, ${fmt(yours)} of them yours` : "")
+            + (plan.renames.length ? `, and renames ${fmt(plan.renames.length)} of your albums` : "")),
+          el("p", {}, `In ${plan.library.split("/").pop()}, at the top level of Photos. Nothing is removed, moved, edited or deleted, and your photos stay exactly as they are. `
+            + "Albums sync with iCloud Photos. Everything it makes or renames is listed afterwards, so you can undo it."),
+          el("p", {}, "Before changing anything it checks that Photos has this library open and still matches the plan. macOS may ask once to let the sorter control Photos.")),
         el("button", { class: "mx-btn solid", onclick: go }, "Create albums"))))));
 }
 function watchAlbums() {
@@ -705,22 +742,32 @@ function confirmPaid(n) {
 function openFolders() {
   const draft = cats.map(c => ({ ...c }));
   const list = el("div", { class: "folder-list" });
-  const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "folder";
+  const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "folder";
+  const lib = photosMode();
+  const kinds = lib ? [["any", "Both"], ["photo", "Photos"], ["video", "Videos"]] : [["photo", "Photos"], ["video", "Videos"]];
   function row(c) {
-    const seg = el("div", { class: "mx-seg" }, ["photo", "video"].map(k => el("button", { "aria-pressed": c.kind === k, onclick: () => { c.kind = k; render(); } }, k === "photo" ? "Photos" : "Videos")));
-    return el("div", { class: "folder-row" },
+    const seg = el("div", { class: "mx-seg" }, kinds.map(([k, name]) => el("button", { "aria-pressed": c.kind === k, onclick: () => { c.kind = k; render(); } }, name)));
+    return el("div", { class: "folder-row" + (lib ? " lib" : "") },
       el("input", { class: "emoji", value: c.emoji || "📁", "aria-label": "Emoji", oninput: e => c.emoji = e.target.value }),
-      el("input", { value: c.label, placeholder: "Folder name", "aria-label": "Folder name", oninput: e => c.label = e.target.value }),
+      el("input", { value: c.label, placeholder: lib ? "Album name" : "Folder name", "aria-label": "Name", maxlength: 31, oninput: e => c.label = e.target.value }),
+      lib ? el("input", { class: "pfolder", value: c.folder || "", placeholder: "Folder in Photos", "aria-label": "Folder in Photos", maxlength: 31,
+        oninput: e => { const v = e.target.value.trim(); if (v) c.folder = v; else delete c.folder; } }) : null,
       el("input", { class: "rule", value: c.rule || "", placeholder: "What goes in here, in plain words", "aria-label": "Rule", oninput: e => c.rule = e.target.value }),
       seg,
       el("button", { class: "mx-icon", "aria-label": `Delete ${c.label}`, onclick: () => { draft.splice(draft.indexOf(c), 1); render(); } }, icon("trash")));
   }
   function render() {
-    list.replaceChildren(el("h4", {}, "Photo folders"), ...draft.filter(c => c.kind === "photo").map(row),
+    if (lib) {  // grouped by their folder in Photos; the list order is the priority order, so it stays as is
+      const groups = [...new Set(draft.map(c => c.folder || ""))];
+      list.replaceChildren(...groups.flatMap(g => [el("h4", {}, g || "Top level"), ...draft.filter(c => (c.folder || "") === g).map(row)]));
+    } else list.replaceChildren(el("h4", {}, "Photo folders"), ...draft.filter(c => c.kind === "photo").map(row),
       el("h4", {}, "Video folders"), ...draft.filter(c => c.kind === "video").map(row));
     paintIcons(list);
   }
-  const add = kind => () => { draft.push({ key: "", kind, label: "", emoji: kind === "photo" ? "📁" : "🎬", rule: "" }); render(); };
+  const add = kind => () => {  // before the catch-all, which stays last
+    const at = draft.map(c => takes(c, kind) && !c.from_photos).lastIndexOf(true);
+    draft.splice(Math.max(0, at), 0, { key: "", kind: lib ? "any" : kind, label: "", emoji: kind === "photo" ? "📁" : "🎬", rule: "" }); render();
+  };
   async function saveIt() {
     for (const c of draft) {
       if (!c.label.trim()) return toast("Every folder needs a name.");
@@ -738,8 +785,8 @@ function openFolders() {
       el("div", { class: "fb-rows" }, list,
         el("p", { class: "note" }, "The rule is what Claude reads, so describe each folder the way you'd explain it to a friend.")),
       el("div", { class: "fb-foot" },
-        el("button", { class: "mx-btn", onclick: add("photo") }, icon("plus"), "Photo folder"),
-        el("button", { class: "mx-btn", onclick: add("video") }, icon("plus"), "Video folder"),
+        el("button", { class: "mx-btn", onclick: add("photo") }, icon("plus"), lib ? "Album" : "Photo folder"),
+        lib ? null : el("button", { class: "mx-btn", onclick: add("video") }, icon("plus"), "Video folder"),
         el("span", { class: "spacer" }),
         el("button", { class: "mx-btn ghost", onclick: closeAll }, "Cancel"),
         el("button", { class: "mx-btn solid", onclick: saveIt }, "Save folders")))));
@@ -782,7 +829,7 @@ function lightbox(list, i) {
       : `Moved to ${catBy[key].label}. It moves on disk the next time you sort.`);
     if (lib) S = await api("/api/state");
     fillStatic(); showDone(false); renderPanel();
-  } }, cats.filter(c => c.kind === it.kind).map(c => el("option", { value: c.key, selected: c.key === it.cat }, `${c.emoji || ""} ${c.label}`)));
+  } }, cats.filter(c => takes(c, it.kind) && !c.from_photos).map(c => el("option", { value: c.key, selected: c.key === it.cat }, `${c.emoji || ""} ${c.label}`)));
   const box = el("div", { class: "lightbox", role: "dialog", "aria-label": it.name },
     el("div", { class: "media" }, media),
     el("div", { class: "bar" },

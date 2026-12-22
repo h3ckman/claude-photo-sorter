@@ -1,37 +1,39 @@
-import json, os, uuid as uuidlib
+import datetime, json, os, uuid as uuidlib
 
 import jsonschema
 import pytest
 
-from apply_albums import ApplyRefused, apply, build_plan, folder_made_by_us
+from apply_albums import AlbumMisplaced, ApplyRefused, apply, build_plan, created_by_us, undo_renames
 from fakes import FakeGateway
+from photos_gateway import NameChanged
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = "/Users/you/Pictures/Photos Library.photoslibrary"
-CATS = [
-    {"key": "selfies", "kind": "photo", "label": "Selfies"},
-    {"key": "food", "kind": "photo", "label": "Food & drinks"},
-    {"key": "other", "kind": "photo", "label": "Other"},
-    {"key": "vclips", "kind": "video", "label": "Everyday clips"},
-]
+DOC = json.load(open(os.path.join(ROOT, "categories-photos.json")))
+SKIPPED = {"hidden": 0, "shared": 0, "no_preview": 0}
 
 
 def schema(name):
     return json.load(open(os.path.join(ROOT, "schemas", name)))
 
 
-def uuids(n):
-    return [str(uuidlib.UUID(int=i + 1)).upper() for i in range(n)]
+def uuids(n, start=0):
+    return [str(uuidlib.UUID(int=i + 1)).upper() for i in range(start, start + n)]
 
 
-def make_plan(n_food=25, n_selfies=3, folder="Photo Sorter"):
-    ids = uuids(n_food + n_selfies)
-    return {"version": 1, "created": "2026-12-20T00:00:00+00:00", "library": LIB, "folder": folder,
-            "albums": [{"key": "food", "name": "Food & drinks", "kind": "photo", "uuids": ids[:n_food]},
-                       {"key": "selfies", "name": "Selfies", "kind": "photo", "uuids": ids[n_food:]},
-                       {"key": "vclips", "name": "Everyday clips", "kind": "video", "uuids": []}],
-            "skipped": {"hidden": 0, "shared": 0, "no_preview": 0},
-            "decided_by": {"photos": 0, "claude": n_food + n_selfies, "catch_all": 0, "by_hand": 0}}
+def ts(y, m, d):
+    return int(datetime.datetime(y, m, d, 12).timestamp())
+
+
+def make_plan(n_birthdays=25, n_memes=3):
+    ids = uuids(n_birthdays + n_memes)
+    return {"version": 2, "created": "2026-12-20T00:00:00+00:00", "library": LIB, "trial": False,
+            "folders": [{"name": "Celebrations", "status": "new"}],
+            "albums": [{"key": "birthdays", "name": "Birthdays", "folder": "Celebrations", "status": "new", "uuids": ids[:n_birthdays]},
+                       {"key": "memes", "name": "Funny & memes", "folder": None, "status": "new", "uuids": ids[n_birthdays:]},
+                       {"key": "showers", "name": "Showers", "folder": "Life events", "status": "new", "uuids": []}],
+            "renames": [], "drags": [], "merged": [], "left_to_photos": [],
+            "skipped": SKIPPED, "decided_by": {"photos": 0, "claude": 28, "catch_all": 0, "by_hand": 0, "in_your_albums": 0}}
 
 
 def every(plan):
@@ -47,28 +49,53 @@ def lines(path):
     return [json.loads(l) for l in open(path)] if os.path.exists(path) else []
 
 
-def test_adds_everything_in_batches_and_logs_it(journal):
+def quiet(_):
+    pass
+
+
+# ---------- applying ----------
+
+def test_makes_folders_and_albums_at_the_top_level_and_logs_it(journal):
     plan = make_plan()
     gw = FakeGateway(LIB, every(plan))
-    assert apply(plan, gw, journal, progress=lambda _: None) == 28
-    assert gw.folders["Photo Sorter"]["Food & drinks"] == set(plan["albums"][0]["uuids"])
-    assert gw.folders["Photo Sorter"]["Selfies"] == set(plan["albums"][1]["uuids"])
-    assert "Everyday clips" not in gw.folders["Photo Sorter"]  # empty albums are not made
-    adds = [c for c in gw.calls if c[0] == "add"]
-    assert [len(c[3]) for c in adds] == [10, 10, 5, 3]
+    assert apply(plan, gw, journal, progress=quiet) == 28
+    assert gw.folders == {"Celebrations"}
+    assert gw.named("Celebrations", "Birthdays") == set(plan["albums"][0]["uuids"])
+    assert gw.named(None, "Funny & memes") == set(plan["albums"][1]["uuids"])  # top level, no folder
+    assert gw.find_album("Life events", "Showers") is None                   # empty albums are not made
+    assert [len(c[2]) for c in gw.calls if c[0] == "add"] == [10, 10, 5, 3]
     events = [e["event"] for e in lines(journal)]
-    assert events == ["started", "folder_created", "added", "added", "added", "added", "finished"]
-    s = schema("album-journal.v1.schema.json")
+    assert events == ["started", "folder_created", "album_created", "album_created", "added", "added", "added", "added", "finished"]
+    s = schema("album-journal.v2.schema.json")
     for e in lines(journal):
         jsonschema.validate(e, s)
+    assert created_by_us(journal, LIB) == ["Celebrations", "Celebrations/Birthdays", "Funny & memes"]
+
+
+def test_stops_at_the_first_album_photos_puts_outside_its_folder(journal):
+    plan = make_plan()
+    gw = FakeGateway(LIB, every(plan), misplace=True)
+    with pytest.raises(AlbumMisplaced, match='"Birthdays" outside the folder "Celebrations"'):
+        apply(plan, gw, journal, progress=quiet)
+    assert [c[0] for c in gw.writes()] == ["ensure_folder", "create_album"]  # one stray album, nothing added
+    events = [e["event"] for e in lines(journal)]
+    assert events == ["started", "folder_created", "album_created", "error"]  # the stray album is on record
+    assert created_by_us(journal, LIB) == ["Celebrations", "Celebrations/Birthdays"]
+
+
+def test_says_what_it_checks_before_the_first_change(journal):
+    plan, said = make_plan(), []
+    apply(plan, FakeGateway(LIB, every(plan)), journal, progress=said.append)
+    checks = [line for line in said if line.startswith("Checking")]
+    assert len(checks) == 3 and "2 albums" in checks[2] and said.index(checks[2]) < said.index(next(l for l in said if l.startswith("PROGRESS")))
 
 
 def test_second_run_adds_nothing(journal):
     plan = make_plan()
     gw = FakeGateway(LIB, every(plan))
-    apply(plan, gw, journal, progress=lambda _: None)
+    apply(plan, gw, journal, progress=quiet)
     before = len(gw.writes())
-    assert apply(plan, gw, journal, progress=lambda _: None) == 0
+    assert apply(plan, gw, journal, progress=quiet) == 0
     assert len(gw.writes()) == before
 
 
@@ -76,11 +103,12 @@ def test_resumes_after_an_error_without_repeating(journal):
     plan = make_plan()
     gw = FakeGateway(LIB, every(plan), fail_on_add=2)
     with pytest.raises(RuntimeError):
-        apply(plan, gw, journal, progress=lambda _: None)
+        apply(plan, gw, journal, progress=quiet)
     assert lines(journal)[-1]["event"] == "error"
     assert sum(1 for c in gw.calls if c[0] == "add") == 2  # stopped at the first error, no retries
     gw.fail_on_add = None
-    assert apply(plan, gw, journal, progress=lambda _: None) == 18  # 28 minus the first batch of 10
+    assert apply(plan, gw, journal, progress=quiet) == 18  # 28 minus the first batch of 10
+    assert len([c for c in gw.calls if c[0] == "create_album"]) == 2  # its own albums are found again, not twinned
 
 
 def test_refuses_when_photos_has_another_library_open(journal):
@@ -93,45 +121,210 @@ def test_refuses_when_photos_has_another_library_open(journal):
 
 def test_refuses_when_sampled_items_are_missing(journal):
     plan = make_plan()
-    gw = FakeGateway(LIB, every(plan)[5:])  # the open library lacks some planned items
+    gw = FakeGateway(LIB, every(plan)[5:])
     with pytest.raises(ApplyRefused, match="not in the library"):
         apply(plan, gw, journal)
     assert gw.writes() == [] and lines(journal) == []
 
 
-def test_refuses_a_folder_it_did_not_make(journal):
+def test_refuses_a_new_folder_that_appeared_since_the_plan(journal):
     plan = make_plan()
-    gw = FakeGateway(LIB, every(plan), folders={"Photo Sorter": {"Mine": set()}})
-    with pytest.raises(ApplyRefused, match="no record of making it"):
+    gw = FakeGateway(LIB, every(plan), folders={"Celebrations"})
+    with pytest.raises(ApplyRefused, match='folder named "Celebrations" now exists'):
         apply(plan, gw, journal)
     assert gw.writes() == []
 
 
-def test_uses_a_folder_it_made_earlier(journal):
+def test_refuses_a_new_album_that_appeared_since_the_plan(journal):
     plan = make_plan()
+    gw = FakeGateway(LIB, every(plan), albums={"A" * 8: {"name": "Funny & memes", "folder": None}})
+    with pytest.raises(ApplyRefused, match='album named "Funny & memes" now exists'):
+        apply(plan, gw, journal)
+    assert gw.writes() == []
+
+
+def test_adds_to_your_album_wherever_it_sits(journal):
+    plan = make_plan()
+    mine = uuids(1, start=900)[0]
+    plan["albums"][0].update(status="existing", album_uuid=mine)
+    plan["folders"][0]["status"] = "existing"
+    gw = FakeGateway(LIB, every(plan), folders={"Celebrations"}, albums={mine: {"name": "Birthdays", "folder": None, "items": uuids(2)}})
+    assert apply(plan, gw, journal, progress=quiet) == 26  # 2 were in it already
+    assert gw.albums[mine]["items"] == set(plan["albums"][0]["uuids"])
+    assert gw.find_album("Celebrations", "Birthdays") is None  # no twin made
+
+
+def test_refuses_when_your_album_is_gone(journal):
+    plan = make_plan()
+    plan["albums"][0].update(status="existing", album_uuid=uuids(1, start=900)[0])
     gw = FakeGateway(LIB, every(plan))
-    apply(plan, gw, journal, progress=lambda _: None)
-    assert folder_made_by_us(lines(journal), LIB + "/", "Photo Sorter")
-    plan["albums"][0]["uuids"] = plan["albums"][0]["uuids"][:5]
-    assert apply(plan, gw, journal, progress=lambda _: None) == 0
+    with pytest.raises(ApplyRefused, match='your album "Birthdays" is gone'):
+        apply(plan, gw, journal)
 
 
-def test_build_plan_matches_schema_and_counts():
-    ids = uuids(5)
-    recs = [{"id": i, "kind": "photo", "uuid": u} for i, u in enumerate(ids)]
-    labels = {"0": "selfies", "1": "food", "2": "food", "3": "other", "4": "selfies"}
-    plan = build_plan(recs, CATS, labels, LIB, "Photo Sorter", {"hidden": 1, "shared": 0, "no_preview": 2},
-                      by_photos={"0": "selfies", "4": "food"}, overrides={"4": "selfies"}, missing=1)
-    jsonschema.validate(plan, schema("album-plan.v1.schema.json"))
-    # selfies are one of Photos' own views: counted, never made into an album
-    assert {a["key"]: len(a["uuids"]) for a in plan["albums"]} == {"food": 2, "other": 1, "vclips": 0}
-    assert plan["left_to_photos"] == [{"key": "selfies", "view": "Selfies", "count": 2}]
-    assert plan["decided_by"] == {"photos": 1, "claude": 2, "catch_all": 1, "by_hand": 1}
+def renaming_plan():
+    plan = make_plan()
+    mine = uuids(1, start=900)[0]
+    plan["renames"] = [{"album_uuid": mine, "old_name": "Disney 2019", "new_name": "2019-10 Disney World"}]
+    return plan, mine
+
+
+def test_renames_after_adding_and_can_undo(journal):
+    plan, mine = renaming_plan()
+    gw = FakeGateway(LIB, every(plan), albums={mine: {"name": "Disney 2019", "folder": None}})
+    apply(plan, gw, journal, progress=quiet)
+    assert gw.album_name(mine) == "2019-10 Disney World"
+    assert [e["event"] for e in lines(journal)][-2:] == ["renamed", "finished"]
+    apply(plan, gw, journal, progress=quiet)  # a second run doesn't rename again
+    assert sum(1 for c in gw.calls if c[0] == "rename_album") == 1
+    assert undo_renames(LIB, gw, journal) == ['"2019-10 Disney World" -> "Disney 2019"']
+    assert gw.album_name(mine) == "Disney 2019"
+    assert undo_renames(LIB, gw, journal) == ["Nothing to undo."]
+    for e in lines(journal):
+        jsonschema.validate(e, schema("album-journal.v2.schema.json"))
+
+
+def test_never_renames_an_album_you_renamed_since(journal):
+    plan, mine = renaming_plan()
+    gw = FakeGateway(LIB, every(plan), albums={mine: {"name": "Orlando!", "folder": None}})
+    with pytest.raises(NameChanged):
+        apply(plan, gw, journal, progress=quiet)
+    assert gw.album_name(mine) == "Orlando!" and lines(journal)[-1]["event"] == "error"
+
+
+def test_undo_leaves_an_album_you_renamed_since(journal):
+    plan, mine = renaming_plan()
+    gw = FakeGateway(LIB, every(plan), albums={mine: {"name": "Disney 2019", "folder": None}})
+    apply(plan, gw, journal, progress=quiet)
+    gw.albums[mine]["name"] = "Best trip ever"
+    assert undo_renames(LIB, gw, journal) == ['"Best trip ever" was renamed since; left alone (it was "Disney 2019")']
+    assert gw.album_name(mine) == "Best trip ever"
+
+
+def test_refuses_an_old_plan(journal):
+    plan = dict(make_plan(), version=1)
+    with pytest.raises(ApplyRefused, match="older version"):
+        apply(plan, FakeGateway(LIB, every(plan)), journal)
+
+
+# ---------- planning ----------
+
+def rec(i, when, kind="photo", trip=None, favorite=False, score=0.5):
+    r = {"id": i, "kind": kind, "uuid": uuids(1, start=i)[0], "taken": when, "photos": {"favorite": favorite, "score": score}}
+    if trip:
+        r["trip"] = trip
+    return r
+
+
+TRIPS = {"t1": {"id": "t1", "name": "2024-10 Disney World", "start": ts(2024, 10, 1), "end": ts(2024, 10, 5),
+                "place": "Disney World", "count": 300},
+         "t2": {"id": "t2", "name": "2024-11 Dayton", "start": ts(2024, 11, 1), "end": ts(2024, 11, 1),
+                "place": "Dayton", "count": 4}}
+
+
+def plan_for(labelled, trial=True, existing=None, proposals=()):
+    recs = [r for r, _ in labelled]
+    labels = {str(r["id"]): l for r, l in labelled}
+    plan = build_plan(recs, DOC, labels, LIB, SKIPPED, {}, {}, 0, TRIPS, existing, list(proposals), trial)
+    jsonschema.validate(plan, schema("album-plan.v2.schema.json"))
+    return plan
+
+
+def albums(plan):
+    return {(a["folder"], a["name"]): len(a["uuids"]) for a in plan["albums"] if a["key"] != "best_of"}
+
+
+def test_priority_trips_and_dated_names():
+    day = ts(2024, 10, 2)
+    plan = plan_for([
+        (rec(0, day, trip="t1"), "birthdays"),     # before trips in the list: stays a birthday
+        (rec(1, day, trip="t1"), "beach_days"),    # after trips: goes to the trip
+        (rec(2, day, trip="t1", kind="video"), "everyday"),
+        (rec(3, day, trip="t2"), "beach_days"),    # a 4-item trip is too small for an album
+        (rec(4, day), "everyday"),
+        (rec(5, ts(2019, 3, 3)), "everyday"),
+        (rec(6, day), "selfies"),                  # Photos' own view: no album
+        (rec(7, day, trip="t1"), "selfies"),       # ...unless it's on a trip
+        (rec(8, day), "memes"),
+    ])
+    assert albums(plan) == {("Celebrations", "Birthdays"): 1, ("Trips", "2024-10 Disney World"): 3,
+                            ("Outings", "Beach days"): 1, ("Everyday", "2024 Everyday"): 1,
+                            ("Everyday", "2019 Everyday"): 1, (None, "Funny & memes"): 1}
+    assert {x["key"]: x["count"] for x in plan["left_to_photos"] if x["count"]} == {"selfies": 1}
+    assert [f["name"] for f in plan["folders"]] == ["Best of", "Celebrations", "Everyday", "Outings", "Trips"]
+
+
+def test_small_albums_fold_into_other_on_a_full_scan_only():
+    day = ts(2024, 7, 4)
+    labelled = [(rec(i, day), "winter_sports") for i in range(3)] + [(rec(10 + i, day), "kids_teams") for i in range(30)]
+    full, trial = plan_for(labelled, trial=False), plan_for(labelled, trial=True)
+    assert albums(full) == {("Sports", "Other sports"): 3, ("Sports", "Kids' teams"): 30}
+    assert full["merged"] == [{"from": "Winter sports", "into": "Other sports", "count": 3}]
+    assert albums(trial) == {("Sports", "Winter sports"): 3, ("Sports", "Kids' teams"): 30} and trial["merged"] == []
+
+
+def test_best_of_is_one_album_per_year_and_skips_memes():
+    labelled = [(rec(0, ts(2024, 1, 1), favorite=True), "everyday"), (rec(1, ts(2024, 1, 2), favorite=True), "memes"),
+                (rec(2, ts(2023, 1, 1), score=0.9), "beach_days")]
+    plan = plan_for(labelled)
+    best = {a["name"]: a["uuids"] for a in plan["albums"] if a["key"] == "best_of"}
+    assert best == {"2023 Best of": [labelled[2][0]["uuid"]], "2024 Best of": [labelled[0][0]["uuid"]]}
+    assert all(a["folder"] == "Best of" for a in plan["albums"] if a["key"] == "best_of")
+
+
+def test_adopted_albums_are_renamed_dragged_and_filled():
+    mine, other = uuids(2, start=900)
+    in_it = rec(0, ts(2024, 10, 2), trip="t1")
+    new = rec(1, ts(2024, 10, 3), trip="t1")
+    existing = {"version": 1, "library": LIB, "folders": [["Family"], ["Celebrations"]],
+                "albums": [{"uuid": mine, "title": "Disney 24", "folder": ["Family"], "count": 1, "start": None, "end": None,
+                            "members": [in_it["uuid"]]},
+                           {"uuid": other, "title": "Birthdays", "folder": ["Celebrations"], "count": 0, "start": None,
+                            "end": None, "members": []}]}
+    proposals = [{"album_uuid": mine, "old_name": "Disney 24", "action": "adopt", "key": "trips", "new_name": "2024-10 Disney World"}]
+    plan = plan_for([(in_it, "beach_days"), (new, "beach_days"), (rec(2, ts(2024, 1, 1)), "birthdays")],
+                    existing=existing, proposals=proposals)
+    trip = next(a for a in plan["albums"] if a["name"] == "2024-10 Disney World")
+    assert trip["status"] == "existing" and trip["album_uuid"] == mine and trip["uuids"] == [new["uuid"]]
+    assert plan["decided_by"]["in_your_albums"] == 1      # already in your album: no second album
+    assert plan["renames"] == [{"album_uuid": mine, "old_name": "Disney 24", "new_name": "2024-10 Disney World"}]
+    assert plan["drags"] == [{"album_uuid": mine, "name": "2024-10 Disney World", "from": ["Family"], "to": "Trips"}]
+    bday = next(a for a in plan["albums"] if a["name"] == "Birthdays")
+    assert bday["status"] == "existing" and bday["album_uuid"] == other  # same name, same spot: used, not twinned
+    assert {f["name"]: f["status"] for f in plan["folders"]}["Celebrations"] == "existing"
+
+
+def test_a_trip_that_is_your_album_takes_your_name():
+    mine = uuids(1, start=900)[0]
+    in_it, new = rec(0, ts(2024, 10, 2), trip="t1"), rec(1, ts(2024, 10, 3), trip="t1")
+    existing = {"version": 1, "library": LIB, "folders": [],
+                "albums": [{"uuid": mine, "title": "Mickey '24", "folder": [], "count": 1, "start": None, "end": None,
+                            "members": [in_it["uuid"]]}]}
+    proposals = [{"album_uuid": mine, "old_name": "Mickey '24", "action": "adopt", "key": "trips", "new_name": "2024-10 Mickey",
+                  "trip": "t1"}]
+    plan = plan_for([(in_it, "beach_days"), (new, "beach_days")], existing=existing, proposals=proposals)
+    trips = [a for a in plan["albums"] if a["folder"] == "Trips"]
+    assert [(a["name"], a["status"], a["uuids"]) for a in trips] == [("2024-10 Mickey", "existing", [new["uuid"]])]
+    assert "2024-10 Disney World" not in {a["name"] for a in plan["albums"]}  # Photos' name isn't twinned beside yours
+
+
+def test_kept_albums_are_left_alone():
+    mine = uuids(1, start=900)[0]
+    r = rec(0, ts(2024, 1, 1))
+    existing = {"version": 1, "library": LIB, "folders": [],
+                "albums": [{"uuid": mine, "title": "Wallpapers", "folder": [], "count": 1, "start": None, "end": None,
+                            "members": [r["uuid"]]}]}
+    plan = plan_for([(r, "everyday")], existing=existing,
+                    proposals=[{"album_uuid": mine, "old_name": "Wallpapers", "action": "keep"}])
+    assert plan["renames"] == plan["drags"] == [] and albums(plan) == {("Everyday", "2024 Everyday"): 1}
 
 
 def test_examples_match_schemas():
-    jsonschema.validate(json.load(open(os.path.join(ROOT, "schemas/examples/album-plan.v1.json"))),
-                        schema("album-plan.v1.schema.json"))
-    s = schema("album-journal.v1.schema.json")
-    for line in open(os.path.join(ROOT, "schemas/examples/album-journal.v1.jsonl")):
-        jsonschema.validate(json.loads(line), s)
+    for example, name in (("album-plan.v2.json", "album-plan.v2.schema.json"),
+                          ("album-renames.v1.json", "album-renames.v1.schema.json"),
+                          ("existing-albums.v1.json", "existing-albums.v1.schema.json"),
+                          ("album-plan.v1.json", "album-plan.v1.schema.json")):
+        jsonschema.validate(json.load(open(os.path.join(ROOT, "schemas/examples", example))), schema(name))
+    for jl, name in (("album-journal.v2.jsonl", "album-journal.v2.schema.json"), ("album-journal.v1.jsonl", "album-journal.v1.schema.json")):
+        for line in open(os.path.join(ROOT, "schemas/examples", jl)):
+            jsonschema.validate(json.loads(line), schema(name))
