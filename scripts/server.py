@@ -10,12 +10,11 @@ import glob, hashlib, importlib.util, io, json, mimetypes, os, random, re, shuti
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import DATA, IMG, JEV_OUT, LABELS, ROOT, VID, WORK, categories, setting, categories_file, fits, library_mode, load, save, save_categories
+from common import DATA, IMG, JEV_OUT, LABELS, OVERRIDES, ROOT, VID, WORK, categories, clear_labels, setting, categories_file, fits, library_mode, load, save, save_categories
 
 PORT = int(os.environ.get("PORT", 8765))
 DASH = os.path.join(ROOT, "dashboard")
 PEEK = os.path.join(DASH, "peek")
-OVERRIDES = os.path.join(WORK, "overrides.json")
 SCRIPTS = os.path.join(ROOT, "scripts")
 PLAN = os.path.join(WORK, "album-plan.json")  # Photos mode: what apply_albums.py will add
 PY = sys.executable
@@ -90,11 +89,7 @@ def live_labels():
 
 def clear_library():
     """A new folder (or sample size) means the old labels no longer match."""
-    for f in (os.path.join(DATA, "labels.json"), os.path.join(DATA, "dupes.json"), JEV_OUT, OVERRIDES):
-        if os.path.exists(f):
-            os.remove(f)
-    for d in (LABELS, os.path.join(WORK, "sheets")):
-        shutil.rmtree(d, ignore_errors=True)
+    clear_labels()
 
 
 def categories_fingerprint(mode):

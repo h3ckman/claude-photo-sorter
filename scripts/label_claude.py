@@ -34,7 +34,9 @@ if by_photos:
     save(os.path.join(LABELS, "photos_rules.json"), by_photos)
     print(f"Photos' own analysis sorted {len(by_photos)} items; Claude looks at the rest.", flush=True)
 jpgs = glob.glob(os.path.join(sheet_dir, "sheet_*.jpg"))
-if not jpgs or any(not os.path.exists(j[:-4] + ".json") for j in jpgs):  # none yet, or made before sheet_NN.json existed
+on_sheets = {str(i) for j in jpgs if os.path.exists(j[:-4] + ".json") for i in load(j[:-4] + ".json")}
+to_label = {str(r["id"]) for r in inv} - set(by_photos)
+if not jpgs or any(not os.path.exists(j[:-4] + ".json") for j in jpgs) or on_sheets != to_label:  # none yet, older format, or for other items
     subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "sheets.py")], check=True)
 sheets = sorted(glob.glob(os.path.join(sheet_dir, "sheet_*.jpg")))
 

@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(__file__))
 import thumbs
 from album_layout import TripItem, group_trips
-from common import DATA, WORK, save
+from common import DATA, WORK, clear_labels, load, save
 from photos_library import LibraryNotFound, Skip, captions_available, existing_albums, items, open_library, system_library_path
 from photos_rules import hints
 
@@ -81,6 +81,11 @@ with ThreadPoolExecutor(8) as ex:
         if n % 20 == 0 or n == len(found):
             print(f"PROGRESS {n} {len(found)}", flush=True)
 
+old = load(os.path.join(DATA, "inventory.json"), [])
+if [(r["id"], r.get("uuid")) for r in old] != [(r["id"], r.get("uuid")) for r in recs]:
+    clear_labels()  # ids now name other items: old labels and sheets would land on the wrong photos
+    if old:
+        print("This scan numbers the items differently, so earlier labels and sheets were cleared.", flush=True)
 save(os.path.join(DATA, "inventory.json"), recs)
 save(os.path.join(DATA, "source.json"), {"source": db.library_path, "limit": args.limit, "mode": "photos"})
 save(os.path.join(DATA, "photos-source.json"), {

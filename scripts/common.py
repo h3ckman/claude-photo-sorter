@@ -12,6 +12,7 @@ THUMBS = os.path.join(DATA, "thumbs")
 WORK = os.path.join(ROOT, "work")
 LABELS = os.path.join(WORK, "labels")      # Claude writes one JSON per batch here
 JEV_OUT = os.path.join(WORK, "jev.json")   # Jev labels (optional)
+OVERRIDES = os.path.join(WORK, "overrides.json")  # moves made by hand in the dashboard
 CATEGORIES = os.path.join(ROOT, "categories.json")                   # folder mode
 CATEGORIES_PHOTOS = os.path.join(ROOT, "categories-photos.json")     # Photos albums mode: no People folder
 
@@ -21,6 +22,17 @@ VID = {".mov", ".mp4", ".m4v", ".3gp", ".avi", ".mkv", ".webm"}
 
 ENV_FILE = os.path.join(ROOT, ".env")  # private settings and keys; never committed
 CLAUDE_SETTINGS = ("CLAUDE_CODE_", "ANTHROPIC_", "CLAUDE_MODEL")  # .env lines passed on to the background `claude`
+
+
+def clear_labels():
+    """Labels, contact sheets and hand moves name items by their inventory id; a new inventory gives
+    ids to different items, so they no longer match and go."""
+    import shutil
+    for f in (os.path.join(DATA, "labels.json"), os.path.join(DATA, "dupes.json"), JEV_OUT, OVERRIDES):
+        if os.path.exists(f):
+            os.remove(f)
+    for d in (LABELS, os.path.join(WORK, "sheets")):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def dotenv(path=ENV_FILE):
