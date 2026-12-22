@@ -1,6 +1,6 @@
 {
- "version": 2,
- "best_of": {"folder": "Best of", "label": "Best of", "per_year": 60, "max": 100, "per_day": 3},
+ "version": 3,
+ "best_of": {"folder": "Best of", "label": "Best of", "per_year": 60, "max": 100, "per_day": 3, "year_folders": true},
  "categories": [
   {"key": "vscreen",        "kind": "video", "label": "Screen recordings",        "emoji": "🖥️", "view": "Screen Recordings", "best_of": false, "rule": "recordings of a phone or computer screen"},
   {"key": "docs",           "kind": "photo", "label": "Documents & receipts",     "emoji": "🧾", "view": "Documents",         "best_of": false, "rule": "photos of paper or cards: receipts, bills, forms, IDs, manuals, notes, whiteboards, labels and serial numbers; screenshots of payments, bookings, tickets and orders"},
@@ -49,5 +49,25 @@
   {"key": "selfies",        "kind": "photo", "label": "Selfies",                  "emoji": "🤳", "view": "Selfies", "rule": "front-camera and mirror selfies"},
   {"key": "pets",           "kind": "any",   "label": "Pets & animals",           "emoji": "🐶", "view": "People & Pets", "rule": "dogs, cats, any animal is the main subject"},
   {"key": "everyday",       "kind": "any",   "label": "Everyday",                 "emoji": "🏠", "folder": "Everyday", "dated": "year", "rule": "everyday life: kids playing, family and friends at home or around town, errands, and anything that fits no other album"}
+ ],
+ "extras": [
+  {"key": "printing_3d", "label": "3D printing & design", "emoji": "🖨️", "folder": "Hobbies", "rule": "3D printers, prints and parts fresh off the bed, slicer, STL and CAD screenshots"},
+  {"key": "models", "label": "Models & miniatures", "emoji": "🛩️", "folder": "Hobbies", "rule": "physical scale models and miniatures being built, painted or shown"},
+  {"key": "cosplay", "label": "Cosplay", "emoji": "🦹", "folder": "Hobbies", "rule": "costumes and armor being worn or shown off, conventions (not kids' Halloween costumes)"},
+  {"key": "making", "label": "Building & making", "emoji": "🔨", "folder": "Hobbies", "rule": "making a thing for its own sake: woodworking pieces, electronics, props, furniture builds, sanding, painting and finishing (repairs to the house belong to Home instead)"},
+  {"key": "retro", "label": "Retro consoles & mods", "emoji": "🕹️", "folder": "Hobbies", "rule": "photos of old game consoles and handhelds: opened up, modded, repaired, collected (gameplay screens go to Video games)"},
+  {"key": "software", "label": "Software & tech", "emoji": "💻", "folder": "Hobbies", "rule": "code, dev tools, apps being built, terminal and editor screenshots (not everyday app screenshots)"},
+  {"key": "pc_builds", "label": "PC builds & home network", "emoji": "🖥️", "folder": "Hobbies", "rule": "gaming PC builds, graphics cards and parts, server racks, networking gear and wiring"},
+  {"key": "collectibles", "label": "Collectibles", "emoji": "🧸", "folder": "Hobbies", "rule": "collectible figures and statues (Marvel, Dragon Ball, anime), Hot Wheels and die-cast, on shelves or being shopped for"},
+  {"key": "pokemon_cards", "label": "Pokémon cards", "emoji": "🃏", "folder": "Hobbies", "rule": "Pokémon trading cards, binders, framed collections and boxed sets"},
+  {"key": "lightsabers", "label": "Lightsabers & Star Wars props", "emoji": "⚔️", "folder": "Hobbies", "rule": "lightsaber hilts and Star Wars replica props being collected, built or shown"},
+  {"key": "tabletop", "label": "Board games & tabletop", "emoji": "🎲", "folder": "Hobbies", "rule": "board games, D&D gear, dice, Magic and other card games being played or collected"},
+  {"key": "knives", "label": "Knives & EDC", "emoji": "🔪", "folder": "Hobbies", "rule": "pocket knives, custom handles, everyday-carry gear laid out"},
+  {"key": "cycling", "label": "Cycling", "emoji": "🚲", "folder": "Hobbies", "rule": "bikes, bike gear, rides, bikes on car racks"},
+  {"key": "longboarding", "label": "Longboarding", "emoji": "🛹", "folder": "Hobbies", "rule": "longboards and skateboards, decks and trucks, rides on them"},
+  {"key": "skiing", "label": "Skiing", "emoji": "⛷️", "folder": "Hobbies", "rule": "skiing and snowboarding: slopes, lifts, gear"},
+  {"key": "games", "label": "Video games", "emoji": "🎮", "folder": "Hobbies/Video games", "by": "title", "min": 10, "other_label": "Other games", "rule": "screenshots and photos of a video game being played, on any phone, console, PC or retro system (Pokémon GO included); give the game's title"},
+  {"key": "shooting", "label": "Shooting sports", "emoji": "🎯", "folder": "Sports", "rule": "firearms, holsters, targets and trips to the shooting range"},
+  {"key": "fantasy_football", "label": "Fantasy football", "emoji": "🏈", "folder": "Sports", "rule": "fantasy football draft boards, rosters and recap screens on a TV or phone"}
  ]
 }

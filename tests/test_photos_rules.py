@@ -91,7 +91,28 @@ def test_photos_own_views_are_never_albums():
 
 
 def test_layout_file_matches_its_schema():
-    jsonschema.validate(DOC, json.load(open(os.path.join(ROOT, "schemas", "categories-photos.v2.schema.json"))))
+    jsonschema.validate(DOC, json.load(open(os.path.join(ROOT, "schemas", "categories-photos.v3.schema.json"))))
+
+
+def test_older_layout_files_still_read(tmp_path, monkeypatch):
+    import common
+    v2 = dict(DOC, version=2)
+    v2.pop("extras")
+    v2["best_of"] = {k: v for k, v in v2["best_of"].items() if k != "year_folders"}
+    jsonschema.validate(v2, json.load(open(os.path.join(ROOT, "schemas", "categories-photos.v2.schema.json"))))
+    path = tmp_path / "categories-photos.json"
+    path.write_text(json.dumps(v2))
+    monkeypatch.setattr(common, "categories_file", lambda mode=None: str(path))
+    doc = common.categories_doc("photos")
+    assert doc["version"] == 3 and doc["extras"] == [] and doc["categories"] == v2["categories"]
+
+
+def test_extras_are_never_main_albums():
+    """Extras live in their own list, so main labelling, catch-alls and folding never see them."""
+    main = {c["key"] for c in PHOTOS_LIST}
+    extra = {e["key"] for e in DOC["extras"]}
+    assert extra and not main & extra
+    assert all(e["folder"].count("/") <= 1 for e in DOC["extras"])
 
 
 def test_layout_has_no_people_or_saved_folder():

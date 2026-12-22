@@ -10,7 +10,7 @@
     "time": {"type": "string", "format": "date-time"},
     "event": {"enum": ["started", "folder_created", "album_created", "added", "renamed", "rename_undone", "finished", "error"]},
     "library": {"type": "string"},
-    "folder": {"type": ["string", "null"], "description": "folder_created: the folder; album_created: the folder it was made in, null for the top level"},
+    "folder": {"type": ["string", "null"], "description": "folder_created: the folder ('Top' or 'Top/Sub'); album_created: the folder it was made in, null for the top level"},
     "album": {"type": "string", "description": "Album name"},
     "album_uuid": {"type": "string"},
     "uuids": {"type": "array", "items": {"type": "string"}},

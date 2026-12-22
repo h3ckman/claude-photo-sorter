@@ -1,0 +1,101 @@
+{
+  "version": 3,
+  "created": "2026-12-20T15:04:05+00:00",
+  "library": "/Users/you/Pictures/Photos Library.photoslibrary",
+  "trial": false,
+  "folders": [
+    {
+      "name": "Celebrations",
+      "status": "new"
+    },
+    {
+      "name": "Hobbies",
+      "status": "new"
+    },
+    {
+      "name": "Hobbies/Video games",
+      "status": "new"
+    },
+    {
+      "name": "Trips",
+      "status": "new"
+    }
+  ],
+  "albums": [
+    {
+      "key": "birthdays",
+      "name": "Birthdays",
+      "folder": "Celebrations",
+      "status": "new",
+      "uuids": [
+        "6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"
+      ]
+    },
+    {
+      "key": "trips",
+      "name": "2019-10 Disney World",
+      "folder": "Trips",
+      "status": "existing",
+      "album_uuid": "0F5F1A8E-27D1-4C37-8C3C-2E8C2B0C4E11",
+      "uuids": []
+    },
+    {
+      "key": "games",
+      "name": "Pokémon GO",
+      "folder": "Hobbies/Video games",
+      "status": "new",
+      "extra": true,
+      "uuids": [
+        "6191423D-8DB8-4D4C-92BE-9BBBA308AAC4"
+      ]
+    }
+  ],
+  "renames": [
+    {
+      "album_uuid": "0F5F1A8E-27D1-4C37-8C3C-2E8C2B0C4E11",
+      "old_name": "Disney 2019",
+      "new_name": "2019-10 Disney World"
+    }
+  ],
+  "drags": [
+    {
+      "album_uuid": "0F5F1A8E-27D1-4C37-8C3C-2E8C2B0C4E11",
+      "name": "2019-10 Disney World",
+      "from": [],
+      "to": "Trips"
+    }
+  ],
+  "merged": [
+    {
+      "from": "Winter sports",
+      "into": "Other sports",
+      "count": 12
+    }
+  ],
+  "left_to_photos": [
+    {
+      "key": "selfies",
+      "view": "Selfies",
+      "count": 2
+    }
+  ],
+  "skipped": {
+    "hidden": 1,
+    "shared": 0,
+    "no_preview": 0
+  },
+  "decided_by": {
+    "photos": 2,
+    "claude": 1,
+    "catch_all": 0,
+    "by_hand": 0,
+    "in_your_albums": 40
+  },
+  "retire": [
+    {
+      "folder": "Best of",
+      "name": "2024 Best of",
+      "album_uuid": "0F4B7E52-1C3D-4A5E-9B6F-7A8C9D0E1F23"
+    }
+  ]
+}

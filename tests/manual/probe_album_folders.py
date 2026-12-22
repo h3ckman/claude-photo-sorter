@@ -2,14 +2,18 @@
 
 Photos 11 (macOS 26) put every album apply_albums.py asked for inside a folder at the top level instead.
 This tries four AppleScript phrasings, then the sorter's own path layer by layer, on the repo's TEST library only, and prints where each album landed.
-It refuses to run unless Photos last opened a library inside this repo's work/ folder.
+It switches Photos to work/Photo Sorter Test.photoslibrary itself (quits Photos and opens that library), and refuses
+to go on unless Photos then has a library inside this repo's work/ folder open. It ends by printing the two commands that
+switch Photos back to your own library.
 
-Run it in Terminal.app (which may control Photos), with Photos open on work/Photo Sorter Test.photoslibrary:
+Run it in Terminal.app or the Claude app's terminal (either may control Photos):
     .venv/bin/python tests/manual/probe_album_folders.py
-It leaves a folder "Sorter probe" with albums "Probe A".."Probe G" in the test library (each made once; H adds one photo to Probe G; I runs the sorter's apply step on 3 "Probe apply" folders).
+It leaves a folder "Sorter probe" with albums "Probe A".."Probe G" in the test library (each made once; H adds one photo to Probe G; I runs the sorter's apply step on 3 "Probe apply" folders; L makes a subfolder with an album in it).
 """
 import os
+import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -19,6 +23,8 @@ from applescript import AppleScript  # noqa: E402  (py-applescript, installed wi
 from photos_library import last_opened_library_path  # noqa: E402
 
 WORK = os.path.realpath(os.path.join(ROOT, "work"))
+TEST_LIBRARY = os.path.join(WORK, "Photo Sorter Test.photoslibrary")
+YOURS = os.path.expanduser("~/Pictures/Photos Library.photoslibrary")
 VARIANTS = {
     "A": 'make new album named "Probe A" at theFolder',  # what photoscript (and so the sorter) does
     "B": 'tell theFolder to make new album named "Probe B"',
@@ -31,7 +37,43 @@ def run(body: str):
     return AppleScript(f'tell application "Photos"\n{body}\nend tell').run()
 
 
+def photos_running() -> bool:
+    return subprocess.run(["pgrep", "-x", "Photos"], capture_output=True).returncode == 0
+
+
+def open_test_library(wait=240):
+    """Quit Photos and open the test library, unless Photos already has it open; then wait until it answers."""
+    library = last_opened_library_path()
+    if photos_running() and library and os.path.realpath(library) == os.path.realpath(TEST_LIBRARY):
+        return
+    if not os.path.isdir(TEST_LIBRARY):
+        sys.exit(f"No test library at {TEST_LIBRARY}.")
+    print("Switching Photos to the test library...", flush=True)
+    subprocess.run(["osascript", "-e", 'quit app "Photos"'], check=False)
+    for _ in range(60):
+        if not photos_running():
+            break
+        time.sleep(1)
+    time.sleep(3)  # an `open` sent while Photos is still shutting down is dropped
+    end, opened = time.time() + wait, 0
+    while time.time() < end:
+        if not photos_running() and opened < 4:  # first try, or the last one was dropped
+            subprocess.run(["open", TEST_LIBRARY], check=True)
+            opened += 1
+            print("  opening it in Photos..." if opened == 1 else "  Photos didn't start; asking again...", flush=True)
+        time.sleep(5)
+        library = last_opened_library_path()
+        if photos_running() and library and os.path.realpath(library) == os.path.realpath(TEST_LIBRARY):
+            try:
+                if run("return count of media items"):
+                    return
+            except Exception:
+                pass  # still loading
+    sys.exit("Photos didn't open the test library. Quit Photos, hold Option while opening it, pick the test library, and run this again.")
+
+
 def main():
+    open_test_library()
     library = last_opened_library_path()
     if not library or not os.path.realpath(library).startswith(WORK + os.sep):
         sys.exit(f"Refusing: Photos last opened {library}. Open the test library in {WORK} first "
@@ -141,10 +183,10 @@ def main():
             return
         photos = [str(x).split("/", 1)[0] for x in run("return id of media items 1 thru 6")]
         names = [(f"{prefix} {f}", f"{album_prefix}{f}{a}") for f in (1, 2, 3) for a in "ab"]
-        plan = {"version": 2, "created": "2026-12-21T00:00:00+00:00", "library": library, "trial": True,
+        plan = {"version": 3, "created": "2026-12-21T00:00:00+00:00", "library": library, "trial": True,
                 "folders": [{"name": f"{prefix} {f}", "status": "new"} for f in (1, 2, 3)],
                 "albums": [{"key": n, "name": n, "folder": f, "status": "new", "uuids": [u]} for (f, n), u in zip(names, photos)],
-                "renames": [], "drags": [], "merged": [], "left_to_photos": [], "skipped": {}, "decided_by": {}}
+                "renames": [], "drags": [], "merged": [], "retire": [], "left_to_photos": [], "skipped": {}, "decided_by": {}}
         try:
             apply(plan, gw, os.path.join(WORK, "probe-journal.jsonl"), progress=lambda line: None)
         except Exception as e:
@@ -164,5 +206,44 @@ def main():
         print(f"K: album landed in: {where(album)}; inside 'Probe K' = {gw.album_in_folder(album, 'Probe K')}   [fixed gateway]")
     run_apply("K", "Probe fixed", "Probe K")
 
+    # L: a folder one level inside a fresh folder, and an album inside that (Best of/2024, Hobbies/Video games).
+    # ("Probe L" is left from the first try, before subfolders were reached through their parent.)
+    if gw.folder_exists("Probe L2"):
+        print("L: already tried on an earlier run")
+    else:
+        gw.ensure_folder("Probe L2")
+        gw.ensure_folder("Probe L2/Sub")
+        print(f"L: subfolder 'Probe L2/Sub' inside 'Probe L2' = {gw.folder_in_place('Probe L2/Sub')}")
+        album = gw.create_album("Probe L2/Sub", "L album")
+        print(f"L: album inside 'Probe L2/Sub' = {gw.album_in_folder(album, 'Probe L2/Sub')}")
+        print(f"L: album found again by path = {gw.find_album('Probe L2/Sub', 'L album') == album}")
+
+    # M: the sorter's apply step with fresh subfolders, as the hobby layout makes them (Hobbies/Video games, Best of/2024).
+    if gw.folder_exists("Probe M"):
+        print("M: already tried on an earlier run")
+        return
+    photos = [str(x).split("/", 1)[0] for x in run("return id of media items 1 thru 3")]
+    plan = {"version": 3, "created": "2026-12-22T00:00:00+00:00", "library": library, "trial": True,
+            "folders": [{"name": n, "status": "new"} for n in ("Probe M", "Probe M/Games", "Probe M/2024")],
+            "albums": [{"key": "games", "name": "M game", "folder": "Probe M/Games", "status": "new", "extra": True, "uuids": photos[:2]},
+                       {"key": "best_of", "name": "M best", "folder": "Probe M/2024", "status": "new", "uuids": photos[1:]},
+                       {"key": "making", "name": "M hobby", "folder": "Probe M", "status": "new", "extra": True, "uuids": photos[:1]}],
+            "renames": [], "drags": [], "merged": [], "retire": [], "left_to_photos": [], "skipped": {}, "decided_by": {}}
+    try:
+        apply(plan, gw, os.path.join(WORK, "probe-journal.jsonl"), progress=lambda line: None)
+    except Exception as e:
+        print(f"M: apply stopped: {type(e).__name__}: {e}")
+    for f in ("Probe M/Games", "Probe M/2024"):
+        print(f"M: folder '{f}' in place = {gw.folder_in_place(f)}")
+    for a in plan["albums"]:
+        found = gw.find_album(a["folder"], a["name"])
+        print(f"M: {a['name']}: inside '{a['folder']}' = {gw.album_in_folder(found, a['folder']) if found else 'not found'}, "
+              f"items {len(gw.album_members(found)) if found else 0} of {len(a['uuids'])}")
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        print("\nTo switch Photos back to your own library:")
+        print("""  osascript -e 'quit app "Photos"'""")
+        print(f'  open "{YOURS}"')

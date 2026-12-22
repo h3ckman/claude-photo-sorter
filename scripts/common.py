@@ -31,7 +31,7 @@ def clear_labels():
     for f in (os.path.join(DATA, "labels.json"), os.path.join(DATA, "dupes.json"), JEV_OUT, OVERRIDES):
         if os.path.exists(f):
             os.remove(f)
-    for d in (LABELS, os.path.join(WORK, "sheets")):
+    for d in (LABELS, os.path.join(WORK, "sheets"), os.path.join(WORK, "extras")):
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -171,18 +171,20 @@ def categories_file(mode=None):
 
 
 def categories_doc(mode=None):
-    """The whole folder-list file as a version 2 document: {"version": 2, "categories": [...], ...}.
-    Version 1 (folder mode, and Photos mode before the layout) is a plain list; it's read as version 2."""
+    """The whole folder-list file as a version 3 document: {"version": 3, "categories": [...], "extras": [...], ...}.
+    Version 1 (folder mode, and Photos mode before the layout) is a plain list, and version 2 has no extras;
+    both are read as version 3."""
     path = categories_file(mode)
     doc = load(path)
     if doc is None:
         raise FileNotFoundError(f"Missing folder list: {path}")
     if isinstance(doc, list):
         doc = {"version": 2, "categories": doc}
-    if doc.get("version") != 2:
-        raise ValueError(f"{os.path.basename(path)} has version {doc.get('version')!r}; this sorter reads versions 1 and 2")
+    if doc.get("version") not in (2, 3):
+        raise ValueError(f"{os.path.basename(path)} has version {doc.get('version')!r}; this sorter reads versions 1 to 3")
+    doc = {"extras": []} | doc | {"version": 3}
     cats = doc["categories"]
-    keys = [c["key"] for c in cats]
+    keys = [c["key"] for c in cats + doc["extras"]]
     assert len(keys) == len(set(keys)), f"{os.path.basename(path)} has duplicate keys"
     for kind in ("photo", "video"):
         assert any(fits(c, kind) and not c.get("from_photos") for c in cats), \
@@ -195,7 +197,7 @@ def categories(mode=None):
 
 
 def save_categories(mode, cats):
-    """Write a new folder list, keeping the file's own shape (a list in version 1, a document in version 2)."""
+    """Write a new folder list, keeping the file's own shape (a list in version 1, a document from version 2 on)."""
     path = categories_file(mode)
     doc = load(path)
     save(path, dict(doc, categories=cats) if isinstance(doc, dict) else cats)

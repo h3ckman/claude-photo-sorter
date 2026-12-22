@@ -7,13 +7,15 @@ from photos_gateway import BATCH, NameChanged
 class FakeGateway:
     """folders: {folder name}; albums: {album uuid: {"name", "folder" (None: top level), "items": set}}."""
 
-    def __init__(self, library, photos, folders=(), albums=None, fail_on_add=None, misplace=False):
+    def __init__(self, library, photos, folders=(), albums=None, fail_on_add=None, misplace=False, misplace_folders=False):
         self.library = library
         self.photos = set(photos)
         self.folders = set(folders)
         self.albums = {u: dict(a, items=set(a.get("items", ()))) for u, a in (albums or {}).items()}
         self.fail_on_add = fail_on_add  # raise on this add call (1-based)
         self.misplace = misplace  # make albums at the top level whatever folder is asked, as Photos 11 did
+        self.misplace_folders = misplace_folders  # make "Top/Sub" at the top level instead
+        self.stray = set()  # subfolders made in the wrong place
         self.calls = []
 
     def last_opened_library(self):
@@ -27,8 +29,15 @@ class FakeGateway:
         return folder in self.folders
 
     def ensure_folder(self, folder):
+        assert folder.count("/") <= 1, folder
+        assert "/" not in folder or folder.split("/")[0] in self.folders, f"no parent for {folder}"
         self.calls.append(("ensure_folder", folder))
         self.folders.add(folder)
+        if "/" in folder and self.misplace_folders:
+            self.stray.add(folder)
+
+    def folder_in_place(self, folder):
+        return folder in self.folders and folder not in self.stray
 
     def find_album(self, folder, name):
         return next((u for u, a in self.albums.items() if a["folder"] == folder and a["name"] == name), None)

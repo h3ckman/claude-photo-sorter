@@ -98,7 +98,7 @@ Every file has a `"version"`. Changes are additive. A breaking change gets a new
 
 1. **Reads** go through `scripts/photos_library.py` only, which uses osxphotos `PhotosDB` on a temporary snapshot of the library's databases.
 2. **Writes to Photos** go through `scripts/photos_gateway.py` only. It allows five things:
-   - find or create a top-level folder
+   - find or create a top-level folder, or a folder one level inside one
    - find or create an album at the top level or in such a folder
    - list an album's items
    - add items to an album

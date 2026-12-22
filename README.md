@@ -115,7 +115,7 @@ Want a look without your own photos? Run `./start.sh --demo`.
 
 **Labelling through Azure Foundry or another deployment** instead of your Claude plan: put its settings in a `.env` file in this folder (it's never committed), for example `CLAUDE_CODE_USE_FOUNDRY=1`, `ANTHROPIC_FOUNDRY_RESOURCE=your-resource`, `ANTHROPIC_FOUNDRY_API_KEY=your-key` and `CLAUDE_MODEL=a-model-your-deployment-serves`. That's billed per token. After each run the log shows a "Claude usage" line, so try a sample first. Claude labels at low effort by default; set `SORTER_EFFORT=medium` (or `high`) in `.env` for more careful, slower and costlier labels.
 
-Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`, and for Photos albums `photos_report.py`, `scan_photos.py`, `propose_albums.py`, `apply_albums.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+ (3.10+ for Photos albums), and ffmpeg for video previews (`brew install ffmpeg`).
+Every step is also a script in `scripts/` (`scan.py`, `dupes.py`, `label_claude.py`, `label_jev.py`, `apply.py`, and for Photos albums `photos_report.py`, `scan_photos.py`, `propose_albums.py`, `label_extras.py`, `discover.py`, `apply_albums.py`). Agents read `CLAUDE.md` (or `AGENTS.md`) for the full playbook. Needs Python 3.9+ (3.10+ for Photos albums), and ffmpeg for video previews (`brew install ffmpeg`).
 
 Tests: `.venv/bin/pip install -r requirements-dev.txt`, then `.venv/bin/python -m pytest tests`.
 

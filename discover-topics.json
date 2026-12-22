@@ -1,0 +1,43 @@
+{
+ "version": 1,
+ "topics": {
+  "hobbies": {
+   "ask": "hobbies, interests and recurring personal projects",
+   "from": [
+    "everyday",
+    "projects",
+    "screenshots",
+    "ideas",
+    "cars",
+    "house_garden",
+    "other_sports",
+    "vscreen",
+    "docs",
+    "memes"
+   ],
+   "known": {
+    "3D printing & design": "printers, prints, slicer, STL and CAD screenshots",
+    "Models & miniatures": "physical scale models and miniatures being built or shown",
+    "Cosplay": "costumes and armor being worn or shown, conventions",
+    "Building & making": "things made for their own sake: woodworking, electronics, props, furniture builds, painting and finishing",
+    "Retro consoles & mods": "photos of old game consoles: opened up, modded, repaired (gameplay screens go to Video games)",
+    "Software & tech": "code, dev tools and computer setups (not everyday app screenshots)",
+    "Skiing": "skiing and snowboarding",
+    "Video games": "screenshots and photos of games, by title (Pokémon GO included)",
+    "Lightsabers & Star Wars props": "lightsaber hilts and Star Wars replica props being collected, built or shown",
+    "Pokémon cards": "Pokémon trading cards, framed card collections and boxed sets",
+    "Cycling": "bikes, bike gear and rides, bikes on car racks",
+    "Collectibles": "collectible figures and statues (Marvel, Dragon Ball, anime), Hot Wheels and die-cast, on shelves or being shopped for",
+    "Board games & tabletop": "board games, D&D gear, dice, Magic and other card games being played or collected",
+    "Knives & EDC": "pocket knives, custom handles, everyday-carry gear",
+    "Shooting sports": "firearms, holsters and trips to the shooting range",
+    "PC builds & home network": "gaming PC builds, graphics cards, server racks, networking gear and wiring",
+    "Fantasy football": "fantasy football draft boards, rosters and recap screens",
+    "Longboarding": "longboards and skateboards, and rides on them"
+   },
+   "skip": [
+    "dinosaur artwork, statues and models (a kid's interest, not a hobby)"
+   ]
+  }
+ }
+}

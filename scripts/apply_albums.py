@@ -16,7 +16,7 @@ import argparse, datetime, glob, json, os, random, sys
 from enum import Enum
 
 sys.path.insert(0, os.path.dirname(__file__))
-from album_layout import MIN_ALBUM, MIN_TRIP, best_of, local_date, year_name
+from album_layout import MIN_ALBUM, MIN_TRIP, best_of, local_date, title_albums, year_name
 from common import DATA, JEV_OUT, LABELS, WORK, append_line, categories_doc, load, resolve_labels, save
 from photos_gateway import BATCH, PhotosGateway, PhotosNotOpen
 from photos_library import PhotoUUID, same_library
@@ -28,6 +28,8 @@ OVERRIDES = os.path.join(WORK, "overrides.json")
 RENAMES = os.path.join(WORK, "album-renames.json")
 EXISTING = os.path.join(WORK, "existing-albums.json")
 RULES_FILE = os.path.join(LABELS, "photos_rules.json")
+EXTRAS = os.path.join(WORK, "extras", "answers")  # label_extras.py: {id: {"extras": [key, ...], "game": title or null}} per call
+TITLES = os.path.join(WORK, "game-titles.json")  # {"version": 1, "aliases": {spelling: name}}; you edit it
 SAMPLE = 20
 BEST_OF = "best_of"
 
@@ -113,12 +115,39 @@ def adoptions(proposals, mine, by_key):
     return adopted, members, renames, drags
 
 
-def build_plan(recs, doc, labels, library, skipped, by_photos, overrides, missing, trips, existing, proposals, trial):
-    """The album plan (schemas/album-plan.v2.schema.json) from resolved labels.
+def extra_albums(recs, extras_doc: list[dict], found: dict[str, dict], aliases: dict[str, str]) -> list[dict]:
+    """Extra albums (hobbies, games...): every item with that extra goes in, whatever its main album.
+    found: {inventory id: {"extras": [key, ...], "game": title or None}} from label_extras.py."""
+    out = []
+    for e in extras_doc:
+        have = [r["uuid"] for r in recs if e["key"] in (found.get(str(r["id"])) or {}).get("extras", [])]
+        if e.get("by") == "title":
+            titles = {r["uuid"]: (found.get(str(r["id"])) or {}).get("game") or "" for r in recs
+                      if e["key"] in (found.get(str(r["id"])) or {}).get("extras", [])}
+            for name, uuids in sorted(title_albums(titles, aliases, e["min"], e["other_label"]).items()):
+                out.append(dict(new_album(e["key"], name, e["folder"]), uuids=uuids, extra=True))
+            untitled = [u for u in have if not " ".join(str(titles.get(u) or "").split())]
+            if untitled:  # a game Claude couldn't name
+                other = next((a for a in out if a["key"] == e["key"] and a["name"] == e["other_label"]), None)
+                if other is None:
+                    other = dict(new_album(e["key"], e["other_label"], e["folder"]), uuids=[], extra=True)
+                    out.append(other)
+                other["uuids"] += untitled
+        elif have:
+            out.append(dict(new_album(e["key"], e["label"], e["folder"]), uuids=have, extra=True))
+    return out
+
+
+def build_plan(recs, doc, labels, library, skipped, by_photos, overrides, missing, trips, existing, proposals, trial,
+               extras_found=None, aliases=None, made_before=None):
+    """The album plan (schemas/album-plan.v3.schema.json) from resolved labels.
 
     existing: work/existing-albums.json (or None); proposals: work/album-renames.json's proposals.
     Items already in an adopted album get no second album; new items for that album go into it.
     An album of yours with the same name at the same spot is used rather than twinned.
+    extras_found, aliases: label_extras.py's answers and work/game-titles.json's aliases.
+    made_before: {(folder, name): album uuid} the tool made earlier (journal); those no longer planned are
+    listed in `retire`, for you to delete by hand if you want (--apply says which are still in Photos).
     """
     cats = doc["categories"]
     by_key = {c["key"]: c for c in cats}
@@ -158,20 +187,27 @@ def build_plan(recs, doc, labels, library, skipped, by_photos, overrides, missin
         eligible = {str(r["id"]) for r in recs if by_key[labels[str(r["id"])]].get("best_of", True)}
         for year, uuids in best_of(recs, eligible, cfg["per_year"], cfg["max"], cfg["per_day"]).items():
             name = year_name(year, cfg["label"])
-            albums[(BEST_OF, name)] = dict(new_album(BEST_OF, name, cfg["folder"]), uuids=uuids)
+            folder = f'{cfg["folder"]}/{year if year is not None else "No date"}' if cfg.get("year_folders") else cfg["folder"]
+            albums[(BEST_OF, name)] = dict(new_album(BEST_OF, name, folder), uuids=uuids)
+    for a in extra_albums(recs, doc.get("extras", []), extras_found or {}, aliases or {}):
+        albums[(a["key"], a["name"])] = a
 
     for a in albums.values():
         if a["status"] == "new":
-            spot = [a["folder"]] if a["folder"] else []
+            spot = a["folder"].split("/") if a["folder"] else []
             same = next((m for m in mine.values() if m["title"] == a["name"] and m["folder"] == spot), None)
             if same:
                 a.update(status="existing", album_uuid=same["uuid"])
     have_folders = {tuple(f) for f in (existing or {}).get("folders", [])}
-    folders = sorted({a["folder"] for a in albums.values() if a["folder"]} | {d["to"] for d in drags})
-    return {"version": 2, "created": now(), "library": library, "trial": trial,
-            "folders": [{"name": f, "status": "existing" if (f,) in have_folders else "new"} for f in folders],
+    paths = {a["folder"] for a in albums.values() if a["folder"]} | {d["to"] for d in drags}
+    folders = sorted(paths | {p.split("/")[0] for p in paths})  # a top folder sorts before its subfolders
+    planned = {(a["folder"], a["name"]) for a in albums.values() if a["uuids"]}
+    retire = [{"folder": f, "name": n, "album_uuid": u} for (f, n), u in sorted((made_before or {}).items(), key=lambda x: (x[0][0] or "", x[0][1]))
+              if (f, n) not in planned and u]  # apply lists those still in Photos
+    return {"version": 3, "created": now(), "library": library, "trial": trial,
+            "folders": [{"name": f, "status": "existing" if tuple(f.split("/")) in have_folders else "new"} for f in folders],
             "albums": sorted(albums.values(), key=lambda a: (a["folder"] or "", a["name"])),
-            "renames": renames, "drags": drags, "merged": merged,
+            "renames": renames, "drags": drags, "merged": merged, "retire": retire,
             "skipped": skipped, "decided_by": decided, "left_to_photos": list(left.values())}
 
 
@@ -200,7 +236,7 @@ def ours(journal: list[dict], library: str) -> tuple[set[str], dict[tuple[str | 
 
 
 class AlbumMisplaced(Exception):
-    """Photos made an album somewhere other than the folder it was asked for."""
+    """Photos made an album or folder somewhere other than the folder it was asked for."""
 
 
 def check(plan, gw: PhotosGateway, journal: list[dict], progress=print):
@@ -240,7 +276,7 @@ def check(plan, gw: PhotosGateway, journal: list[dict], progress=print):
 def apply(plan, gw: PhotosGateway, journal_path: str = JOURNAL, progress=print) -> int:
     """Makes every planned folder and album, adds every planned item that isn't in its album yet, then
     renames the adopted albums. Returns how many items were added."""
-    if plan.get("version") != 2:
+    if plan.get("version") != 3:
         raise ApplyRefused("This plan was made by an older version of the sorter. Make the plan again.")
     journal = read_journal(journal_path)
     check(plan, gw, journal, progress)
@@ -251,6 +287,11 @@ def apply(plan, gw: PhotosGateway, journal_path: str = JOURNAL, progress=print) 
             if not gw.folder_exists(f["name"]):
                 append_line(journal_path, journal_entry(plan, "folder_created", folder=f["name"]))  # first: a crash still leaves the record
                 gw.ensure_folder(f["name"])
+                if not gw.folder_in_place(f["name"]):
+                    top, sub = f["name"].split("/")
+                    raise AlbumMisplaced(f'Photos made the folder "{sub}" outside the folder "{top}" (probably at the top '
+                                         "level of your albums). Delete that one empty folder in Photos, and tell Claude; "
+                                         "nothing else was changed after it.")
         for a in plan["albums"]:
             if not a["uuids"]:
                 continue
@@ -358,15 +399,20 @@ def main():
     if renames and not same_library(renames.get("library"), src["library"]):
         renames = {}
     trips = {t["id"]: t for t in src.get("trips", [])}
+    extras_found = {}
+    for f in sorted(glob.glob(os.path.join(EXTRAS, "*.json"))):
+        extras_found.update({str(k): v for k, v in load(f).items()})
+    _, made_before = ours(read_journal(JOURNAL), src["library"])
     plan = build_plan(recs, doc, labels, src["library"], src["skipped"], load(RULES_FILE, {}), overrides, missing,
-                      trips, existing, renames.get("proposals", []), trial=src["scanned"] < src["items"])
+                      trips, existing, renames.get("proposals", []), trial=src["scanned"] < src["items"],
+                      extras_found=extras_found, aliases=(load(TITLES, {}) or {}).get("aliases", {}), made_before=made_before)
     save(PLAN, plan)
 
     print(f'Plan for {plan["library"]}' + (" (dry run, nothing changed)" if mode is Mode.DRY_RUN else "")
           + (" (a sample: small albums are not folded)" if plan["trial"] else ""))
     for a in plan["albums"]:
         where = f'{a["folder"]}/{a["name"]}' if a["folder"] else a["name"]
-        print(f"  {where:44} {len(a['uuids']):>6}  {'yours' if a['status'] == 'existing' else 'new'}")
+        print(f"  {where:44} {len(a['uuids']):>6}  {'yours' if a['status'] == 'existing' else 'new'}" + ("  extra" if a.get("extra") else ""))
     for m in plan["merged"]:
         print(f'  ({m["from"]}: {m["count"]} items, folded into {m["into"]})')
     if plan["renames"]:
@@ -377,6 +423,12 @@ def main():
         print("Then drag these into their folders in Photos (Photos can't move albums for us):")
         for d in plan["drags"]:
             print(f'  "{d["name"]}" -> {d["to"]}')
+    if doc.get("extras") and not extras_found:
+        print("No extra albums yet (hobbies, games): run label_extras.py first to add them.")
+    if plan["retire"]:
+        print("Made by an earlier run and no longer in the layout (once the new albums exist, you can delete these by hand; their photos stay):")
+        for r in plan["retire"]:
+            print(f'  {r["folder"] + "/" if r["folder"] else ""}{r["name"]}')
     shown = [x for x in plan["left_to_photos"] if x["count"]]
     if shown:
         print("Already in Photos' own views, so no album: " + ", ".join(f"{x['view']} {x['count']}" for x in shown))
@@ -397,7 +449,8 @@ def main():
         sys.exit(f"Stopped before changing anything: Photos is set to open another library ({open_now or 'unknown'}). "
                  f"Quit Photos, hold Option while opening it, choose {plan['library']}, then try again.")
     try:
-        added = apply(plan, PhotoScriptGateway(), progress=lambda line: print(line, flush=True))
+        gw = PhotoScriptGateway()
+        added = apply(plan, gw, progress=lambda line: print(line, flush=True))
     except (ApplyRefused, PhotosNotOpen) as e:
         sys.exit(f"Stopped before changing anything: {e}")
     except AlbumMisplaced as e:  # already in the journal
@@ -417,6 +470,10 @@ def main():
     if plan["drags"]:
         print("Now drag these albums into their folders in Photos: "
               + "; ".join(f'"{d["name"]}" into {d["to"]}' for d in plan["drags"]))
+    left = [r for r in plan["retire"] if gw.album_exists(r["album_uuid"])]
+    if left:
+        print("No longer in the layout; delete these by hand in Photos if you like (their photos stay): "
+              + "; ".join(f'{r["folder"] + "/" if r["folder"] else ""}{r["name"]}' for r in left))
 
 
 if __name__ == "__main__":

@@ -27,12 +27,12 @@ def ts(y, m, d):
 
 def make_plan(n_birthdays=25, n_memes=3):
     ids = uuids(n_birthdays + n_memes)
-    return {"version": 2, "created": "2026-12-20T00:00:00+00:00", "library": LIB, "trial": False,
+    return {"version": 3, "created": "2026-12-20T00:00:00+00:00", "library": LIB, "trial": False,
             "folders": [{"name": "Celebrations", "status": "new"}],
             "albums": [{"key": "birthdays", "name": "Birthdays", "folder": "Celebrations", "status": "new", "uuids": ids[:n_birthdays]},
                        {"key": "memes", "name": "Funny & memes", "folder": None, "status": "new", "uuids": ids[n_birthdays:]},
                        {"key": "showers", "name": "Showers", "folder": "Life events", "status": "new", "uuids": []}],
-            "renames": [], "drags": [], "merged": [], "left_to_photos": [],
+            "renames": [], "drags": [], "merged": [], "retire": [], "left_to_photos": [],
             "skipped": SKIPPED, "decided_by": {"photos": 0, "claude": 28, "catch_all": 0, "by_hand": 0, "in_your_albums": 0}}
 
 
@@ -222,11 +222,12 @@ TRIPS = {"t1": {"id": "t1", "name": "2024-10 Disney World", "start": ts(2024, 10
                 "place": "Dayton", "count": 4}}
 
 
-def plan_for(labelled, trial=True, existing=None, proposals=()):
+def plan_for(labelled, trial=True, existing=None, proposals=(), extras=None, aliases=None, made_before=None):
     recs = [r for r, _ in labelled]
     labels = {str(r["id"]): l for r, l in labelled}
-    plan = build_plan(recs, DOC, labels, LIB, SKIPPED, {}, {}, 0, TRIPS, existing, list(proposals), trial)
-    jsonschema.validate(plan, schema("album-plan.v2.schema.json"))
+    plan = build_plan(recs, DOC, labels, LIB, SKIPPED, {}, {}, 0, TRIPS, existing, list(proposals), trial,
+                      extras_found=extras, aliases=aliases, made_before=made_before)
+    jsonschema.validate(plan, schema("album-plan.v3.schema.json"))
     return plan
 
 
@@ -251,7 +252,8 @@ def test_priority_trips_and_dated_names():
                             ("Outings", "Beach days"): 1, ("Everyday", "2024 Everyday"): 1,
                             ("Everyday", "2019 Everyday"): 1, (None, "Funny & memes"): 1}
     assert {x["key"]: x["count"] for x in plan["left_to_photos"] if x["count"]} == {"selfies": 1}
-    assert [f["name"] for f in plan["folders"]] == ["Best of", "Celebrations", "Everyday", "Outings", "Trips"]
+    assert [f["name"] for f in plan["folders"] if not f["name"].startswith("Best of/")] == \
+        ["Best of", "Celebrations", "Everyday", "Outings", "Trips"]
 
 
 def test_small_albums_fold_into_other_on_a_full_scan_only():
@@ -269,7 +271,10 @@ def test_best_of_is_one_album_per_year_and_skips_memes():
     plan = plan_for(labelled)
     best = {a["name"]: a["uuids"] for a in plan["albums"] if a["key"] == "best_of"}
     assert best == {"2023 Best of": [labelled[2][0]["uuid"]], "2024 Best of": [labelled[0][0]["uuid"]]}
-    assert all(a["folder"] == "Best of" for a in plan["albums"] if a["key"] == "best_of")
+    assert {a["name"]: a["folder"] for a in plan["albums"] if a["key"] == "best_of"} == \
+        {"2023 Best of": "Best of/2023", "2024 Best of": "Best of/2024"}
+    names = [f["name"] for f in plan["folders"]]
+    assert names.index("Best of") < names.index("Best of/2023")  # a top folder is made before its subfolders
 
 
 def test_adopted_albums_are_renamed_dragged_and_filled():
@@ -320,7 +325,8 @@ def test_kept_albums_are_left_alone():
 
 
 def test_examples_match_schemas():
-    for example, name in (("album-plan.v2.json", "album-plan.v2.schema.json"),
+    for example, name in (("album-plan.v3.json", "album-plan.v3.schema.json"),
+                          ("album-plan.v2.json", "album-plan.v2.schema.json"),
                           ("album-renames.v1.json", "album-renames.v1.schema.json"),
                           ("existing-albums.v1.json", "existing-albums.v1.schema.json"),
                           ("album-plan.v1.json", "album-plan.v1.schema.json")):
@@ -328,3 +334,85 @@ def test_examples_match_schemas():
     for jl, name in (("album-journal.v2.jsonl", "album-journal.v2.schema.json"), ("album-journal.v1.jsonl", "album-journal.v1.schema.json")):
         for line in open(os.path.join(ROOT, "schemas/examples", jl)):
             jsonschema.validate(json.loads(line), schema(name))
+
+
+# ---------- extras (hobbies, games), subfolders, retire ----------
+
+def test_extras_are_added_on_top_of_the_main_album():
+    a, b, c = rec(0, ts(2024, 3, 1)), rec(1, ts(2024, 3, 2)), rec(2, ts(2024, 3, 3))
+    plan = plan_for([(a, "projects"), (b, "halloween"), (c, "screenshots")],
+                    extras={"0": {"extras": ["printing_3d", "making"], "game": None},
+                            "1": {"extras": ["cosplay"], "game": None},
+                            "2": {"extras": [], "game": None}})
+    got = {(x["folder"], x["name"]): (x["uuids"], x.get("extra", False)) for x in plan["albums"] if x["key"] != "best_of"}
+    assert got[("Home", "Projects & repairs")] == ([a["uuid"]], False)
+    assert got[("Hobbies", "3D printing & design")] == ([a["uuid"]], True)
+    assert got[("Hobbies", "Building & making")] == ([a["uuid"]], True)
+    assert got[("Celebrations", "Halloween")] == ([b["uuid"]], False)
+    assert got[("Hobbies", "Cosplay")] == ([b["uuid"]], True)
+    assert "Hobbies" in [f["name"] for f in plan["folders"]]
+
+
+def test_game_screenshots_get_an_album_per_title_and_small_titles_share_one():
+    recs = [rec(i, ts(2024, 5, 1 + i % 20)) for i in range(14)]
+    found = {str(i): {"extras": ["games"], "game": "Pokémon GO" if i < 10 else "pokemon go" if i < 11 else "Halo"} for i in range(13)}
+    found["13"] = {"extras": ["games"], "game": None}  # a game Claude couldn't name
+    plan = plan_for([(r, "screenshots") for r in recs], extras=found)
+    games = {x["name"]: len(x["uuids"]) for x in plan["albums"] if x["key"] == "games"}
+    assert games == {"Pokémon GO": 11, "Other games": 3}
+    assert all(x["folder"] == "Hobbies/Video games" for x in plan["albums"] if x["key"] == "games")
+    assert [f["name"] for f in plan["folders"] if f["name"].startswith("Hobbies")] == ["Hobbies", "Hobbies/Video games"]
+
+
+def test_title_aliases_merge_spellings():
+    recs = [rec(i, ts(2024, 5, 1)) for i in range(10)]
+    found = {str(i): {"extras": ["games"], "game": "Zelda TOTK" if i % 2 else "Tears of the Kingdom"} for i in range(10)}
+    plan = plan_for([(r, "screenshots") for r in recs], extras=found,
+                    aliases={"Zelda TOTK": "Zelda: Tears of the Kingdom", "Tears of the Kingdom": "Zelda: Tears of the Kingdom"})
+    assert {x["name"]: len(x["uuids"]) for x in plan["albums"] if x["key"] == "games"} == {"Zelda: Tears of the Kingdom": 10}
+
+
+def test_albums_an_earlier_run_made_and_the_layout_dropped_are_listed_to_retire():
+    r = rec(0, ts(2024, 1, 1), favorite=True)
+    old_best, gone = uuids(2, start=700)
+    existing = {"version": 1, "library": LIB, "folders": [["Best of"]],
+                "albums": [{"uuid": old_best, "title": "2024 Best of", "folder": ["Best of"], "count": 1, "start": None,
+                            "end": None, "members": [r["uuid"]]}]}
+    plan = plan_for([(r, "everyday")], existing=existing,
+                    made_before={("Best of", "2024 Best of"): old_best, ("Best of", "2019 Best of"): gone})
+    assert plan["retire"] == [{"folder": "Best of", "name": "2019 Best of", "album_uuid": gone},
+                              {"folder": "Best of", "name": "2024 Best of", "album_uuid": old_best}]
+    new = next(a for a in plan["albums"] if a["key"] == "best_of")
+    assert (new["folder"], new["status"]) == ("Best of/2024", "new")
+
+
+def test_makes_subfolders_after_their_parent_and_albums_inside_them(journal):
+    plan = make_plan()
+    ids = every(plan)
+    plan["folders"] = [{"name": "Hobbies", "status": "new"}, {"name": "Hobbies/Video games", "status": "new"},
+                       {"name": "Celebrations", "status": "new"}]
+    plan["albums"].append({"key": "games", "name": "Pokémon GO", "folder": "Hobbies/Video games", "status": "new",
+                           "extra": True, "uuids": ids[:3]})
+    gw = FakeGateway(LIB, ids)
+    apply(plan, gw, journal, progress=quiet)
+    assert gw.named("Hobbies/Video games", "Pokémon GO") == set(ids[:3])
+    assert gw.named("Celebrations", "Birthdays") >= set(ids[:3])  # the same items stay in their main album
+    made = [c[1] for c in gw.calls if c[0] == "ensure_folder"]
+    assert made.index("Hobbies") < made.index("Hobbies/Video games")
+
+
+def test_stops_at_a_subfolder_photos_puts_in_the_wrong_place(journal):
+    plan = make_plan()
+    plan["folders"] = [{"name": "Hobbies", "status": "new"}, {"name": "Hobbies/Video games", "status": "new"},
+                       {"name": "Celebrations", "status": "new"}]
+    gw = FakeGateway(LIB, every(plan), misplace_folders=True)
+    with pytest.raises(AlbumMisplaced, match="Video games"):
+        apply(plan, gw, journal, progress=quiet)
+    assert [c for c in gw.writes() if c[0] != "ensure_folder"] == []
+    assert [e["event"] for e in lines(journal)][-1] == "error"
+
+
+def test_refuses_an_older_plan(journal):
+    plan = dict(make_plan(), version=2)
+    with pytest.raises(ApplyRefused, match="older version"):
+        apply(plan, FakeGateway(LIB, every(plan)), journal, progress=quiet)

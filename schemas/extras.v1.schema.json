@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "extras.v1.schema.json",
+  "title": "Extra albums found for items",
+  "description": "work/extras/answers/call_NNNN.json, written by label_extras.py: for each inventory id in one Claude call, the extra albums (categories-photos.json 'extras' keys) it fits, and a video game's title. Items with no extras have an empty list. The file's own version lives in work/extras/settings.json.",
+  "type": "object",
+  "propertyNames": {"pattern": "^[0-9]+$"},
+  "additionalProperties": {
+    "type": "object",
+    "required": ["extras", "game"],
+    "additionalProperties": false,
+    "properties": {
+      "extras": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9_]+$"}},
+      "game": {"type": ["string", "null"], "minLength": 1, "description": "The title Claude read, for the games extra; null when it couldn't tell"}
+    }
+  }
+}

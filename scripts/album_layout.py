@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import collections
 import datetime
+import re
+import unicodedata
 from dataclasses import dataclass
 
 MAX_LEN = 31
@@ -116,4 +118,35 @@ def best_of(recs: list[dict], eligible: set[str], per_year: int, most: int, per_
                 picks.append(r["uuid"])
         if picks:
             out[year] = picks
+    return out
+
+
+def title_key(title: str) -> str:
+    """What makes two spellings of a game title the same: case, spaces and punctuation don't count."""
+    return re.sub(r"[^0-9a-z]+", "", unicodedata.normalize("NFKD", title).casefold())
+
+
+def title_albums(titles: dict[str, str], aliases: dict[str, str], least: int, other: str) -> dict[str, list[str]]:
+    """{album name: [uuid, ...]} for items with a title (video games).
+
+    titles: {uuid: title as Claude read it}; aliases: {any spelling: the name to use} (work/game-titles.json).
+    Spellings that differ only in case, spaces or punctuation are one title, named by its most common
+    spelling. Titles with fewer than `least` items share the `other` album."""
+    by_alias = {title_key(k): v for k, v in aliases.items()}
+    groups: dict[str, list[str]] = {}
+    spellings: dict[str, collections.Counter] = {}
+    for uuid, raw in titles.items():
+        raw = " ".join(str(raw).split())
+        if not raw:
+            continue
+        name = by_alias.get(title_key(raw), raw)
+        k = title_key(name)
+        if not k:
+            continue
+        groups.setdefault(k, []).append(uuid)
+        spellings.setdefault(k, collections.Counter())[name] += 1
+    out: dict[str, list[str]] = {}
+    for k, uuids in groups.items():
+        name = shorten(spellings[k].most_common(1)[0][0].replace("/", "-"), MAX_LEN) if len(uuids) >= least else other
+        out.setdefault(name, []).extend(uuids)
     return out

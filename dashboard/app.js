@@ -645,7 +645,7 @@ function albumsCard() {
   const plan = S.plan, j = S.job || {};
   if (!plan) return el("div", { class: "run" }, el("p", { class: "meta" }, "No album plan yet. Press New sort to start."));
   const albums = plan.albums.filter(a => a.count);
-  const total = albums.filter(a => a.key !== "best_of").reduce((n, a) => n + a.count, 0), d = plan.decided_by, sk = plan.skipped;
+  const total = albums.filter(a => a.key !== "best_of" && !a.extra).reduce((n, a) => n + a.count, 0), d = plan.decided_by, sk = plan.skipped;
   const drags = plan.drags.length ? el("div", {}, el("p", { class: "meta" }, "Drag these albums into their folders in Photos (Photos can't move albums for us):"),
     el("ul", { class: "album-list pairs" }, plan.drags.map(x => el("li", {}, el("span", {}, `“${x.name}”`), el("b", {}, `→ ${x.to}`))))) : null;
   if (S.albums) return el("div", { class: "run albums" },
@@ -673,6 +673,8 @@ function albumsCard() {
     failed && !reason ? el("pre", { class: "log" }, (j.log || []).slice(-6).join("\n")) : null,
     plan.trial ? el("p", { class: "meta" }, "This is a sample, so small albums aren't folded into Other yet.") : null,
     ...albumGroups(albums),
+    (plan.retire || []).length ? el("p", { class: "meta" }, "Made by an earlier run and no longer in the layout; delete them by hand in Photos if you like (their photos stay): "
+      + plan.retire.map(r => (r.folder ? r.folder + "/" : "") + r.name).join(" · ")) : null,
     plan.merged.length ? el("p", { class: "meta" }, "Folded into Other: " + plan.merged.map(m => `${m.from} (${fmt(m.count)})`).join(" · ")) : null,
     plan.renames.length ? el("div", {}, el("p", { class: "meta" }, `Renames ${fmt(plan.renames.length)} of your albums so they join the layout:`),
       el("ul", { class: "album-list pairs" }, plan.renames.map(r => el("li", {}, el("span", {}, `“${r.old_name}”`), el("b", {}, `→ “${r.new_name}”`))))) : null,

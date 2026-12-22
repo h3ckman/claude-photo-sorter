@@ -10,7 +10,7 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 4. One question at a time, with numbered options they can answer with a number.
 5. **Photos library: albums only.**
    - **Reading:** read a `.photoslibrary` only through `scan_photos.py` or `photos_report.py` (osxphotos, from a temporary snapshot).
-   - **Changing:** change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It does only four things: create top-level folders and albums, add items to albums, and rename the person's own albums that the plan lists, after checking each one still has its old name. Every change is journaled.
+   - **Changing:** change Photos only through `apply_albums.py --apply`, and only after the person has seen the plan and said yes. It does only four things: create top-level folders, folders one level inside them, and albums; add items to albums; and rename the person's own albums that the plan lists, after checking each one still has its old name. Every change is journaled.
    - **Never:** remove, delete, move, import or edit anything in Photos, touch shared albums, or download originals from iCloud.
    - **Photos' own views:** never rebuild what Photos already shows by itself (People & Pets, Selfies, Screenshots, Screen Recordings, Documents, Memories). Photos' own data only informs our albums. Dated trip albums are the one deliberate exception, made from Photos' trip data.
 
@@ -63,6 +63,8 @@ The open dashboard refreshes itself when these run.
 | Look first (read-only) | `.venv/bin/python scripts/photos_report.py [--library PATH]` |
 | Scan | `.venv/bin/python scripts/scan_photos.py [--library PATH] [--limit 200]` |
 | Labels | `.venv/bin/python scripts/label_claude.py` (Photos' own analysis sorts selfies, screen recordings, documents and pets first; the rest goes to Claude with Photos' captions, labels, trips, holidays and places as hints) |
+| Extra albums (hobbies, games) | `.venv/bin/python scripts/label_extras.py --calibrate` (cents; show them the table and let them pick), then `.venv/bin/python scripts/label_extras.py --size small --sheets 5` with their pick (ask first: it costs money). Main albums don't change; an item can also go in extras. `work/game-titles.json` merges game title spellings |
+| Find new kinds of albums | `.venv/bin/python scripts/discover.py hobbies` or `--ask "..."` (one cheap call on a sample; topics in `discover-topics.json`) |
 | Their own albums | `.venv/bin/python scripts/propose_albums.py` (one Claude call; writes `work/album-renames.json`, which they can edit) |
 | Plan (dry run) | `.venv/bin/python scripts/apply_albums.py` (writes `work/album-plan.json`; show them the albums, renames and drag list) |
 | Create albums | `.venv/bin/python scripts/apply_albums.py --apply` (only after their yes) |

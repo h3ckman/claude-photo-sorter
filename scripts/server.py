@@ -41,7 +41,9 @@ def plan_summary():
     return {"library": plan["library"], "skipped": plan["skipped"], "trial": plan["trial"],
             "decided_by": plan["decided_by"], "left_to_photos": plan.get("left_to_photos", []),
             "folders": plan["folders"], "renames": plan["renames"], "drags": plan["drags"], "merged": plan["merged"],
-            "albums": [{"key": a["key"], "name": a["name"], "folder": a["folder"], "status": a["status"], "count": len(a["uuids"])}
+            "retire": plan.get("retire", []),
+            "albums": [{"key": a["key"], "name": a["name"], "folder": a["folder"], "status": a["status"], "count": len(a["uuids"]),
+                        "extra": bool(a.get("extra"))}
                        for a in plan["albums"]]}
 
 
