@@ -25,7 +25,7 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 - **Costs money** (`label_claude.py`, `label_extras.py`, `discover.py`, `propose_albums.py`, `label_jev.py`): the person runs them in their own terminal, because they read the key in `.env`, which you must not read. Show the estimate and wait for a yes first.
 - **`scan_photos.py`: ask first.** A rescan after new photos arrive renumbers items and clears the paid labels and extras.
 
-Run commands from the repo folder exactly as written (no `cd ... &&` in front), so your tool's approval rules match them.
+Run commands from the repo folder exactly as written (no `cd ... &&` in front, no `| head` after), so your tool's approval rules match them.
 
 ## When someone gives you this repo's link (the usual case)
 

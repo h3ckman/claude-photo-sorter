@@ -51,7 +51,7 @@ Put this in the project's `.claude/settings.local.json` (git-ignored, applies to
 
 This is for a Mac where only Terminal.app has Full Disk Access. If the agent's app has it too, `photos_report.py` can join both lists (`.venv/bin/python scripts/photos_report.py *`).
 
-Run the commands exactly as written, from the repo folder: a command chained after `cd ... &&` doesn't match a pattern and stays sandboxed. The agent can't write this file itself (Claude Code protects its settings files); the person adds it.
+Run the commands exactly as written, from the repo folder: a command chained after `cd ... &&` or piped into another (`| head`) doesn't match a pattern and stays sandboxed (it then fails with "Connection invalid"; checked 2026-12-22). The agent can't write this file itself (Claude Code protects its settings files); the person adds it.
 
 Checked on 2026-12-22 (Claude Code in the Claude desktop app, macOS 26): `photos_tree.py` ran outside the sandbox with no prompt and read Photos. Commands typed into the desktop app's own terminal panel run as that app, so they too need the app to have Full Disk Access to read the library; with Terminal-only access, run the scan and the report in Terminal.app.
 
