@@ -57,7 +57,7 @@ The list came from three discovery passes (`scripts/discover.py hobbies`, 7,000 
 - New in `photos_gateway.py`: find or create a folder **inside a top-level folder** (one level down only), and make albums inside it. Both go through plain AppleScript handlers like `MAKE_ALBUM_IN_FOLDER`, because photoscript misplaces things made in a folder created moments before. A test probe on the test library confirms where subfolders and their albums land before any real run.
 - After each folder or album is made, the tool checks it sits where it was asked for and stops otherwise (as today).
 - The safety tests allow the new handler and check that its script can only make a folder.
-- CLAUDE.md rule 5 changes from "create top-level folders and albums" to "create top-level folders, folders one level inside them, and albums".
+- AGENTS.md rule 5 changes from "create top-level folders and albums" to "create top-level folders, folders one level inside them, and albums".
 
 ## Examples
 
@@ -76,7 +76,7 @@ Made by an earlier run and no longer in the layout (made by an earlier run, no l
 ## Order of work
 
 1. Test probe: subfolders and albums in them, on the test library.
-2. Gateway, safety tests, CLAUDE.md rule.
+2. Gateway, safety tests, AGENTS.md rule.
 3. Categories v3, schemas and examples, `album_layout`/`apply_albums` for subfolders, extras, titles and the retire list.
 4. `label_extras.py` with `--calibrate`; tests with a fake Claude.
 5. Test library run end to end, then calibration on your library (your yes; cents), then the full extras pass (your yes, with the measured cost), then the plan and apply (your yes).
