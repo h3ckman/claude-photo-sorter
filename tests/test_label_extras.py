@@ -80,3 +80,28 @@ def test_agreement_counts_missed_extras_and_titles():
 def test_example_matches_schema():
     schema = json.load(open(os.path.join(ROOT, "schemas", "extras.v1.schema.json")))
     jsonschema.validate(json.load(open(os.path.join(ROOT, "schemas", "examples", "extras.v1.json"))), schema)
+
+
+def test_titles_are_parsed_and_question_marks_mean_unknown():
+    assert label_extras.parse_titles('{"_count": 3, "1": "Balatro", "2": "?", "3": "  Mario   Kart 8 "}', ["4", "5", "6"]) == \
+        {"4": "Balatro", "5": None, "6": "Mario Kart 8"}
+    assert label_extras.parse_titles('{"_count": 2, "1": "Balatro"}', ["4", "5", "6"]) is None
+
+
+def test_the_title_pass_looks_only_at_games_once_with_large_tiles(thumbs, tmp_path, monkeypatch):
+    monkeypatch.setattr(label_extras, "WORKERS", 1)
+    monkeypatch.setattr(label_extras, "TITLES", str(tmp_path / "titles"))
+    monkeypatch.setattr(label_extras, "TITLE_SHEETS", 1)
+    found = {str(r["id"]): {"extras": ["games"] if r["id"] < 35 else [], "game": None} for r in thumbs}
+    asked = []
+
+    def fake(text):
+        asked.append(text)
+        tiles = 30 if "sheet_00000" in text else 5  # 35 games: one large sheet of 30, then 5 (one sheet a call here)
+        return json.dumps({"_count": tiles, **{str(i): f"Game {i}" for i in range(1, tiles + 1)}}), 0.2, 10
+
+    made, cost, used, failed, items = label_extras.title_pass(thumbs, found, ask=fake, progress=lambda _: None)
+    assert (made, failed, items) == (2, [], 35) and all("Each tile on these contact sheets" in t for t in asked)
+    titles = label_extras.titles_read()
+    assert len(titles) == 35 and titles["0"] == "Game 1"
+    assert label_extras.title_pass(thumbs, found, ask=fake, progress=lambda _: None)[0] == 0  # nothing left to ask

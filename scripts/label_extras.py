@@ -1,14 +1,17 @@
 """Find extra albums (hobbies, video games...) for every item, on top of the main album it already has.
 
   python scripts/label_extras.py --calibrate              # about 300 items at three settings; prints cost and agreement
-  python scripts/label_extras.py --size small --sheets 6  # the whole library at the setting you picked (resumes)
+  python scripts/label_extras.py --size small --sheets 5  # the whole library at the setting you picked (resumes)
   python scripts/label_extras.py --restart ...            # throw away earlier answers and start over
+  python scripts/label_extras.py ... --no-titles          # skip the second look at game titles
 
 Main albums (work/labels/) are never touched, so no item moves to another main album. Claude sees
 contact sheets and answers only for tiles that fit an extra; for a game it also reads the title.
 Answers go to work/extras/answers/call_NNNN.json as {id: {"extras": [key, ...], "game": title or null}},
 which apply_albums.py turns into albums. The extras are listed in categories-photos.json ("extras").
-Changes nothing in Photos.
+Small tiles find hobbies well but misread game titles, so every item marked as a game then gets a
+second look with large tiles, for its title only: work/extras/titles/call_NNNN.json, {id: title or null},
+which wins over the first answer. Changes nothing in Photos.
 """
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ from common import DATA, LABELS, ROOT, WORK, categories_doc, claude_effort, clau
 
 OUT = os.path.join(WORK, "extras")
 ANSWERS = os.path.join(OUT, "answers")
+TITLES = os.path.join(OUT, "titles")
+TITLE_SIZE, TITLE_SHEETS = "large", 3  # big enough to read a game's title off the screen
 SETTINGS = os.path.join(OUT, "settings.json")
 WORKERS = int(os.environ.get("CLAUDE_WORKERS", 4))
 CALIBRATE_ITEMS = 300
@@ -69,6 +74,33 @@ def parse(text: str, ids: list[str], keys: set[str]) -> dict[str, dict] | None:
     return out
 
 
+def title_prompt(paths: list[str]) -> str:
+    return (
+        "Each tile on these contact sheets (read them with the Read tool; each tile has a yellow number, V means a video) "
+        "shows a video game: a screenshot, a photo of a screen, or the game itself. For every tile, give the game's "
+        "title as exactly as you can read or recognize it, or \"?\" when you can't tell which game.\n"
+        + "\n".join(paths) + "\n\nReply with only JSON, no other text: "
+        '{"_count": how many tiles you looked at, "1": "Animal Crossing: New Horizons", "2": "?"}'
+    )
+
+
+def parse_titles(text: str, ids: list[str]) -> dict[str, str | None] | None:
+    """{id: title or None} for every id, or None when the answer isn't usable."""
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        got = json.loads(m.group(0)) if m else None
+    except ValueError:
+        return None
+    if not isinstance(got, dict) or got.get("_count") != len(ids):
+        return None
+    out = {i: None for i in ids}
+    for tile, title in got.items():
+        if str(tile).isdigit() and 1 <= int(tile) <= len(ids) and isinstance(title, str):
+            title = " ".join(title.split())
+            out[ids[int(tile) - 1]] = title if title and title != UNKNOWN_TITLE else None
+    return out
+
+
 def ask_claude(text: str) -> tuple[str, float, int]:
     """Claude's answer, its cost and the tokens it used (one headless `claude -p` call)."""
     claude = shutil.which("claude")
@@ -104,14 +136,20 @@ def make_calls(items: list[dict], size: str, sheets_per_call: int, sheet_dir: st
 
 
 def run_call(paths, chunk, extras, ask=ask_claude, tries=3):
-    ids, keys = [str(r["id"]) for r in chunk], {e["key"] for e in extras}
+    """One call of the extras pass, or of the title pass when extras is None."""
+    ids = [str(r["id"]) for r in chunk]
+    if extras is None:
+        text_for, read = title_prompt(paths), lambda text: parse_titles(text, ids)
+    else:
+        keys = {e["key"] for e in extras}
+        text_for, read = prompt(paths, extras), lambda text: parse(text, ids, keys)
     spent, used, why = 0.0, 0, ""
     for attempt in range(tries):
         if attempt:
             time.sleep(8 * attempt)
-        text, cost, tokens = ask(prompt(paths, extras))
+        text, cost, tokens = ask(text_for)
         spent, used = spent + cost, used + tokens
-        got = parse(text, ids, keys)
+        got = read(text)
         if got is not None:
             return got, spent, used
         why = " ".join(text.split())[:160] or "empty answer"
@@ -146,6 +184,34 @@ def run_all(calls, extras, answer_path=None, ask=ask_claude, progress=print):
     return found, cost, used, made, failed, asked_items
 
 
+def title_pass(items, found, ask=ask_claude, progress=print):
+    """A second look, with large tiles, at every item the extras pass marked as a game and that has no title
+    answer yet. Returns (calls made, cost, tokens, failures, items asked about)."""
+    os.makedirs(TITLES, exist_ok=True)
+    done = set()
+    for f in glob.glob(os.path.join(TITLES, "call_*.json")):
+        done |= set(load(f, {}))
+    games = [r for r in items if "games" in (found.get(str(r["id"])) or {}).get("extras", []) and str(r["id"]) not in done]
+    if not games:
+        return 0, 0.0, 0, [], 0
+    sheets = os.path.join(TITLES, "sheets")
+    shutil.rmtree(sheets, ignore_errors=True)  # these sheets hold different items each run
+    calls = make_calls(games, TITLE_SIZE, TITLE_SHEETS, sheets)
+    first = len(glob.glob(os.path.join(TITLES, "call_*.json")))
+    progress(f"Reading the titles of {len(games)} game items with large tiles: {len(calls)} calls...")
+    _, cost, used, made, failed, asked = run_all(calls, None, lambda n: os.path.join(TITLES, f"call_{first + n:04d}.json"),
+                                                 ask=ask, progress=progress)
+    return made, cost, used, failed, asked
+
+
+def titles_read() -> dict[str, str | None]:
+    """{id: title or None} from the title pass, which wins over the extras pass's title."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(TITLES, "call_*.json"))):
+        out.update(load(f, {}))
+    return out
+
+
 def sample(items, n, pool_keys, labels, seed=11):
     """n items, 80% from the albums where extras hide (discover-topics.json's hobbies 'from'), 20% from the rest."""
     rng = random.Random(seed)
@@ -172,6 +238,7 @@ def main():
     ap.add_argument("--size", choices=sorted(contact_sheets.SIZES), default="small", help="tile size (default small: 64 a sheet)")
     ap.add_argument("--sheets", type=int, default=5, help="sheets per Claude call (default 5)")
     ap.add_argument("--restart", action="store_true", help="throw away earlier answers")
+    ap.add_argument("--no-titles", action="store_true", help="skip the second look at game titles (large tiles)")
     args = ap.parse_args()
 
     extras = categories_doc("photos").get("extras", [])
@@ -222,8 +289,8 @@ def main():
         if have and have != want and not args.restart:
             sys.exit(f"Earlier answers were made with other settings ({have['size']} x {have['sheets']}, or other extras). "
                      "Run again with the same settings, or add --restart to start over.")
-        shutil.rmtree(ANSWERS, ignore_errors=True)
-        shutil.rmtree(os.path.join(OUT, "sheets"), ignore_errors=True)
+        for d in (ANSWERS, TITLES, os.path.join(OUT, "sheets")):
+            shutil.rmtree(d, ignore_errors=True)
     os.makedirs(ANSWERS, exist_ok=True)
     save(SETTINGS, want)
     items.sort(key=lambda r: r["id"])
@@ -237,10 +304,20 @@ def main():
         record_usage("label_extras", setting("CLAUDE_MODEL", "sonnet"), claude_effort(), made, asked_items, used, cost, time.time() - t0)
     with_extras = sum(1 for v in found.values() if v["extras"])
     print(f"Done in {time.time() - t0:.0f}s: {len(found)} items looked at, {with_extras} with extras"
-          + (f", {len(failed)} calls failed (run again to retry them)" if failed else ""))
+          + (f", {len(failed)} calls failed (run again to retry them)" if failed else ""), flush=True)
     if used:
-        print(f"Claude usage: {used:,} tokens in {made} calls (Claude Code's own estimate: ${cost:.2f})")
-    sys.exit(1 if failed else 0)
+        print(f"Claude usage: {used:,} tokens in {made} calls (Claude Code's own estimate: ${cost:.2f})", flush=True)
+    if failed or args.no_titles:
+        sys.exit(1 if failed else 0)
+    t1 = time.time()
+    t_made, t_cost, t_used, t_failed, t_items = title_pass(items, found, progress=lambda line: print(line, flush=True))
+    if t_made:
+        record_usage("label_extras_titles", setting("CLAUDE_MODEL", "sonnet"), claude_effort(), t_made, t_items, t_used, t_cost, time.time() - t1)
+        named = sum(1 for v in titles_read().values() if v)
+        print(f"Titles: {named} of {len(titles_read())} game items named"
+              + (f", {len(t_failed)} calls failed (run again to retry them)" if t_failed else "")
+              + f". Claude usage: {t_used:,} tokens in {t_made} calls (Claude Code's own estimate: ${t_cost:.2f})")
+    sys.exit(1 if t_failed else 0)
 
 
 if __name__ == "__main__":

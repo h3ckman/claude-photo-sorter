@@ -29,6 +29,7 @@ RENAMES = os.path.join(WORK, "album-renames.json")
 EXISTING = os.path.join(WORK, "existing-albums.json")
 RULES_FILE = os.path.join(LABELS, "photos_rules.json")
 EXTRAS = os.path.join(WORK, "extras", "answers")  # label_extras.py: {id: {"extras": [key, ...], "game": title or null}} per call
+EXTRA_TITLES = os.path.join(WORK, "extras", "titles")  # label_extras.py's second look at games: {id: title or null}
 TITLES = os.path.join(WORK, "game-titles.json")  # {"version": 1, "aliases": {spelling: name}}; you edit it
 SAMPLE = 20
 BEST_OF = "best_of"
@@ -113,6 +114,19 @@ def adoptions(proposals, mine, by_key):
         if want and a["folder"] != [want]:
             drags.append({"album_uuid": a["uuid"], "name": p["new_name"], "from": a["folder"], "to": want})
     return adopted, members, renames, drags
+
+
+def load_extras() -> dict[str, dict]:
+    """label_extras.py's answers, {id: {"extras": [...], "game": title or None}}, with the title pass's titles
+    (the second, large-tile look at games) winning over the first guess."""
+    found = {}
+    for f in sorted(glob.glob(os.path.join(EXTRAS, "*.json"))):
+        found.update({str(k): v for k, v in load(f).items()})
+    for f in sorted(glob.glob(os.path.join(EXTRA_TITLES, "*.json"))):
+        for k, title in load(f).items():
+            if str(k) in found:
+                found[str(k)] = dict(found[str(k)], game=title)
+    return found
 
 
 def extra_albums(recs, extras_doc: list[dict], found: dict[str, dict], aliases: dict[str, str]) -> list[dict]:
@@ -401,9 +415,7 @@ def main():
     if renames and not same_library(renames.get("library"), src["library"]):
         renames = {}
     trips = {t["id"]: t for t in src.get("trips", [])}
-    extras_found = {}
-    for f in sorted(glob.glob(os.path.join(EXTRAS, "*.json"))):
-        extras_found.update({str(k): v for k, v in load(f).items()})
+    extras_found = load_extras()
     _, made_before = ours(read_journal(JOURNAL), src["library"])
     plan = build_plan(recs, doc, labels, src["library"], src["skipped"], load(RULES_FILE, {}), overrides, missing,
                       trips, existing, renames.get("proposals", []), trial=src["scanned"] < src["items"],

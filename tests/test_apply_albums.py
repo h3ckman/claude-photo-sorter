@@ -416,3 +416,14 @@ def test_refuses_an_older_plan(journal):
     plan = dict(make_plan(), version=2)
     with pytest.raises(ApplyRefused, match="older version"):
         apply(plan, FakeGateway(LIB, every(plan)), journal, progress=quiet)
+
+
+def test_the_title_pass_wins_over_the_first_guess(tmp_path, monkeypatch):
+    import apply_albums
+    extras, titles = tmp_path / "answers", tmp_path / "titles"
+    extras.mkdir(); titles.mkdir()
+    (extras / "call_0000.json").write_text(json.dumps({"1": {"extras": ["games"], "game": "Peglin"}, "2": {"extras": [], "game": None}}))
+    (titles / "call_0000.json").write_text(json.dumps({"1": "Balatro"}))
+    monkeypatch.setattr(apply_albums, "EXTRAS", str(extras))
+    monkeypatch.setattr(apply_albums, "EXTRA_TITLES", str(titles))
+    assert apply_albums.load_extras() == {"1": {"extras": ["games"], "game": "Balatro"}, "2": {"extras": [], "game": None}}
